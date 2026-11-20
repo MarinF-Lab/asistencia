@@ -1,0 +1,165 @@
+rules_version = '2';
+
+// Control de asistencia — reglas de seguridad de Firestore.
+//
+// Roles (custom claims de Firebase Auth, asignados solo desde el servidor con Admin SDK):
+//   rol = "admin"       → todo.
+//   rol = "supervisor"  → solo sus trabajadores (claim "supervisor" = nombre exacto del
+//                         supervisor como viene en el archivo); puede crear justificaciones.
+//   rol = "consulta"    → solo lectura.
+//
+// Un supervisor DEBE filtrar sus consultas con where("supervisor", "==", <su nombre>);
+// de lo contrario Firestore rechaza la consulta completa.
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ---------- Funciones auxiliares ----------
+    function signedIn() { return request.auth != null; }
+    function rol() { return request.auth.token.get('rol', ''); }
+    function miSupervisor() { return request.auth.token.get('supervisor', ''); }
+
+    function isAdmin() { return signedIn() && rol() == 'admin'; }
+    function isConsulta() { return signedIn() && rol() == 'consulta'; }
+    function isSupervisor() {
+      return signedIn() && rol() == 'supervisor' && miSupervisor() is string && miSupervisor() != '';
+    }
+    // Admin y Consulta ven todos los datos
+    function veTodo() { return isAdmin() || isConsulta(); }
+    // Cualquier usuario con un rol válido
+    function tieneRol() { return isAdmin() || isConsulta() || isSupervisor(); }
+
+    function esDeMiEquipo(data) { return isSupervisor() && data.supervisor == miSupervisor(); }
+
+    function esFecha(v) { return v is string && v.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$'); }
+    function esHoraONula(v) { return v == null || (v is string && v.matches('^[0-9]{2}:[0-9]{2}:[0-9]{2}$')); }
+    function esFechaONula(v) { return v == null || esFecha(v); }
+    function esRut(v) { return v is string && v.matches('^[0-9]{1,9}-[0-9K]$'); }
+    function textoCorto(v, max) { return v is string && v.size() <= max; }
+
+    function soloCambia(campos) {
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly(campos);
+    }
+
+    // ---------- trabajadores/{rut} ----------
+    function trabajadorValido(d, rut) {
+      return d.rut == rut && esRut(rut)
+        && textoCorto(d.nombre, 200) && d.nombre.size() > 0
+        && textoCorto(d.supervisor, 200)
+        && textoCorto(d.area, 200)
+        && d.activo is bool
+        && esFecha(d.fechaIngreso)
+        && esFechaONula(d.fechaBaja);
+    }
+
+    match /trabajadores/{rut} {
+      allow read: if veTodo() || esDeMiEquipo(resource.data);
+      allow create, update: if isAdmin() && trabajadorValido(request.resource.data, rut);
+      allow delete: if isAdmin();
+    }
+
+    // ---------- marcaciones/{rut}_{AAAA-MM-DD}[_n] ----------
+    function marcacionValida(d, id) {
+      return esRut(d.rut)
+        && id.matches('^' + d.rut + '_' + d.fecha + '(_[0-9]+)?$')
+        && esFecha(d.fecha)
+        && esHoraONula(d.horaEntrada)
+        && esHoraONula(d.horaSalida)
+        && esFechaONula(d.fechaSalida)
+        && (d.horaEntrada != null || d.horaSalida != null)
+        && textoCorto(d.nombre, 200)
+        && textoCorto(d.supervisor, 200)
+        && textoCorto(d.archivoOrigen, 300)
+        && d.cargadoPor == request.auth.uid;
+    }
+
+    match /marcaciones/{id} {
+      allow read: if veTodo() || esDeMiEquipo(resource.data);
+      allow create, update: if isAdmin() && marcacionValida(request.resource.data, id);
+      allow delete: if isAdmin();
+    }
+
+    // ---------- justificaciones/{autoId} ----------
+    function justificacionValida(d) {
+      return esRut(d.rut)
+        && textoCorto(d.nombre, 200)
+        && textoCorto(d.supervisor, 200)
+        && esFecha(d.desde) && esFecha(d.hasta) && d.hasta >= d.desde
+        && textoCorto(d.tipo, 100) && d.tipo.size() > 0
+        && textoCorto(d.observacion, 1000)
+        && (d.adjuntoUrl == null || textoCorto(d.adjuntoUrl, 2000))
+        && (d.adjuntoRuta == null || textoCorto(d.adjuntoRuta, 500));
+    }
+    // El trabajador existe y pertenece al supervisor que justifica
+    function trabajadorEsDeMiEquipo(rut) {
+      return get(/databases/$(database)/documents/trabajadores/$(rut)).data.supervisor == miSupervisor();
+    }
+
+    match /justificaciones/{id} {
+      allow read: if veTodo() || esDeMiEquipo(resource.data);
+
+      allow create: if justificacionValida(request.resource.data)
+        && request.resource.data.creadoPor == request.auth.uid
+        && request.resource.data.creadoEn == request.time
+        && (
+          isAdmin()
+          || (esDeMiEquipo(request.resource.data) && trabajadorEsDeMiEquipo(request.resource.data.rut))
+        );
+
+      // No se puede cambiar quién ni cuándo la creó.
+      allow update: if justificacionValida(request.resource.data)
+        && request.resource.data.creadoPor == resource.data.creadoPor
+        && request.resource.data.creadoEn == resource.data.creadoEn
+        && request.resource.data.actualizadoPor == request.auth.uid
+        && request.resource.data.actualizadoEn == request.time
+        && (
+          isAdmin()
+          || (esDeMiEquipo(resource.data)
+              && esDeMiEquipo(request.resource.data)
+              && trabajadorEsDeMiEquipo(request.resource.data.rut))
+        );
+
+      allow delete: if isAdmin() || esDeMiEquipo(resource.data);
+    }
+
+    // ---------- Catálogos editables ----------
+    match /tiposJustificacion/{id} {
+      allow read: if tieneRol();
+      allow write: if isAdmin()
+        && textoCorto(request.resource.data.nombre, 100)
+        && request.resource.data.orden is number
+        && request.resource.data.activo is bool;
+      allow delete: if isAdmin();
+    }
+
+    match /feriados/{fecha} {
+      allow read: if tieneRol();
+      allow create, update: if isAdmin()
+        && request.resource.data.fecha == fecha && esFecha(fecha)
+        && textoCorto(request.resource.data.descripcion, 200);
+      allow delete: if isAdmin();
+    }
+
+    // ---------- usuarios/{uid} — solo el servidor (Admin SDK) escribe ----------
+    match /usuarios/{uid} {
+      allow read: if isAdmin() || (signedIn() && request.auth.uid == uid);
+      allow write: if false;
+    }
+
+    // ---------- auditoria/{autoId} — solo se agrega, nunca se edita ni borra ----------
+    match /auditoria/{id} {
+      allow read: if isAdmin();
+      allow create: if tieneRol()
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.fecha == request.time
+        && textoCorto(request.resource.data.accion, 50)
+        && textoCorto(request.resource.data.detalle, 2000);
+      allow update, delete: if false;
+    }
+
+    // Todo lo demás, denegado.
+    match /{documento=**} {
+      allow read, write: if false;
+    }
+  }
+}

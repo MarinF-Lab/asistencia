@@ -1,0 +1,77 @@
+{
+  "indexes": [
+    {
+      "collectionGroup": "marcaciones",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "supervisor", "order": "ASCENDING" },
+        { "fieldPath": "fecha", "order": "ASCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "marcaciones",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "rut", "order": "ASCENDING" },
+        { "fieldPath": "fecha", "order": "ASCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "marcaciones",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "area", "order": "ASCENDING" },
+        { "fieldPath": "fecha", "order": "ASCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "justificaciones",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "supervisor", "order": "ASCENDING" },
+        { "fieldPath": "hasta", "order": "ASCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "justificaciones",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "rut", "order": "ASCENDING" },
+        { "fieldPath": "hasta", "order": "ASCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "justificaciones",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "supervisor", "order": "ASCENDING" },
+        { "fieldPath": "creadoEn", "order": "DESCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "trabajadores",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "supervisor", "order": "ASCENDING" },
+        { "fieldPath": "nombre", "order": "ASCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "auditoria",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "accion", "order": "ASCENDING" },
+        { "fieldPath": "fecha", "order": "DESCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "auditoria",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "uid", "order": "ASCENDING" },
+        { "fieldPath": "fecha", "order": "DESCENDING" }
+      ]
+    }
+  ],
+  "fieldOverrides": []
+}

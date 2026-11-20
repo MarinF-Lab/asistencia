@@ -1,0 +1,25 @@
+rules_version = '2';
+
+// Firebase Storage es OPCIONAL. Solo se despliega si lo activas en tu proyecto.
+// Adjuntos de justificaciones: adjuntos/{rut}/{archivo}
+service firebase.storage {
+  match /b/{bucket}/o {
+    function rol() { return request.auth.token.get('rol', ''); }
+    function tieneRol() { return request.auth != null && rol() in ['admin', 'supervisor', 'consulta']; }
+    function puedeSubir() { return request.auth != null && rol() in ['admin', 'supervisor']; }
+
+    match /adjuntos/{rut}/{archivo} {
+      allow read: if tieneRol();
+      allow create: if puedeSubir()
+        && request.resource.size < 10 * 1024 * 1024
+        && (request.resource.contentType.matches('image/.*')
+            || request.resource.contentType == 'application/pdf');
+      allow delete: if puedeSubir();
+      allow update: if false;
+    }
+
+    match /{todo=**} {
+      allow read, write: if false;
+    }
+  }
+}
