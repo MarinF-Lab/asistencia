@@ -1,0 +1,49 @@
+import { describe, expect, it } from "vitest";
+import { calcularPeriodo, type TrabajadorEstado } from "@/lib/estados/estados";
+import { armarConsulta, opcionesFiltros } from "./filtros";
+
+const t = (rut: string, sup: string, area: string): TrabajadorEstado => ({
+  rut, nombre: `N ${rut}`, area, supervisor: sup, fechaIngreso: "2026-11-01", fechaBaja: null, activo: true, ultimaMarcacion: "2026-11-20",
+});
+const filas = calcularPeriodo({
+  desde: "2026-11-02",
+  hasta: "2026-11-06",
+  hoy: "2026-11-20",
+  trabajadores: [t("1-9", "SUP A", "FUNDO"), t("2-7", "SUP B", "TRANSVERSAL")],
+  marcaciones: [
+    { rut: "1-9", fecha: "2026-11-02", horaEntrada: "08:00:00", fechaSalida: "2026-11-02", horaSalida: "16:30:00" },
+    { rut: "1-9", fecha: "2026-11-03", horaEntrada: "08:00:00", fechaSalida: "2026-11-03", horaSalida: "17:00:00" },
+    { rut: "2-7", fecha: "2026-11-02", horaEntrada: "08:00:00", fechaSalida: null, horaSalida: null },
+  ],
+  justificaciones: [{ rut: "2-7", desde: "2026-11-04", hasta: "2026-11-04", tipo: "Vacaciones", observacion: "Feriado legal" }],
+  feriados: new Map(),
+});
+const base = { supervisores: [], areas: [], estados: [], ruts: [], desde: "2026-11-02", hasta: "2026-11-06" };
+
+describe("armarConsulta", () => {
+  it("una fila por trabajador y día con subtotal de horas", () => {
+    const g = armarConsulta(filas, base);
+    expect(g.map((x) => [x.trabajador.rut, x.filas.length, x.minutos])).toEqual([
+      ["1-9", 5, 8 * 60 + 30 + 9 * 60], // 8:30 + 9:00
+      ["2-7", 5, 0],
+    ]);
+    const j = g[1].filas.find((f) => f.fecha === "2026-11-04")!;
+    expect([j.estado, j.justificacion, j.observacion, j.dia]).toEqual(["Justificado", "Vacaciones", "Feriado legal", "Mié"]);
+  });
+
+  it("filtra por supervisor, área, estado, trabajador y rango", () => {
+    expect(armarConsulta(filas, { ...base, supervisores: ["SUP B"] }).map((g) => g.trabajador.rut)).toEqual(["2-7"]);
+    expect(armarConsulta(filas, { ...base, areas: ["FUNDO"] }).map((g) => g.trabajador.rut)).toEqual(["1-9"]);
+    const aus = armarConsulta(filas, { ...base, estados: ["Ausente"] });
+    expect(aus.flatMap((g) => g.filas.map((f) => `${f.rut} ${f.fecha}`))).toEqual([
+      "1-9 2026-11-04", "1-9 2026-11-05", "1-9 2026-11-06", "2-7 2026-11-03", "2-7 2026-11-05", "2-7 2026-11-06",
+    ]);
+    expect(armarConsulta(filas, { ...base, ruts: ["1-9"], desde: "2026-11-03", hasta: "2026-11-03" })[0].filas).toHaveLength(1);
+  });
+
+  it("opciones de filtros sin repetidos y ordenadas", () => {
+    const o = opcionesFiltros(filas.map((f) => f.trabajador));
+    expect(o.supervisores).toEqual(["SUP A", "SUP B"]);
+    expect(o.areas).toEqual(["FUNDO", "TRANSVERSAL"]);
+  });
+});

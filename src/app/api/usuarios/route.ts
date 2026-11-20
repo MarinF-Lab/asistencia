@@ -1,6 +1,11 @@
 import { FieldValue } from "firebase-admin/firestore";
 import { authAdmin, dbAdmin } from "@/lib/firebase/admin";
-import { registrarAuditoria, respuestaError, verificarAdmin } from "@/lib/firebase/servidor";
+import {
+  enviarCorreoContrasena,
+  registrarAuditoria,
+  respuestaError,
+  verificarAdmin,
+} from "@/lib/firebase/servidor";
 import { claimsDe, validarUsuarioNuevo } from "@/lib/auth/usuarios";
 import { NOMBRE_ROL } from "@/lib/auth/permisos";
 import { COL } from "@/lib/modelo/colecciones";
@@ -37,7 +42,7 @@ export async function POST(req: Request) {
 
     const usuario = await authAdmin().createUser({
       email,
-      password: clave,
+      ...(clave ? { password: clave } : {}),
       displayName: nombre,
     });
     await authAdmin().setCustomUserClaims(usuario.uid, claimsDe(rol, supervisor));
@@ -56,7 +61,8 @@ export async function POST(req: Request) {
       `Creó el usuario ${email} con rol ${NOMBRE_ROL[rol]}${supervisor ? ` (${supervisor})` : ""}.`,
       { uid: usuario.uid },
     );
-    return Response.json({ uid: usuario.uid }, { status: 201 });
+    if (!clave) await enviarCorreoContrasena(email);
+    return Response.json({ uid: usuario.uid, correoEnviado: !clave }, { status: 201 });
   } catch (e) {
     return respuestaError(e);
   }

@@ -40,6 +40,9 @@ describe("validación de usuarios", () => {
   it("rechaza datos inválidos", () => {
     expect(validarUsuarioNuevo({ ...base, email: "malo" }).ok).toBe(false);
     expect(validarUsuarioNuevo({ ...base, clave: "123" }).ok).toBe(false);
+    // sin contraseña es válido: se enviará un correo para elegirla
+    const sinClave = validarUsuarioNuevo({ ...base, clave: undefined });
+    expect(sinClave.ok && sinClave.valor.clave).toBeNull();
     expect(validarUsuarioNuevo({ ...base, rol: "jefe" }).ok).toBe(false);
     expect(validarUsuarioNuevo(null).ok).toBe(false);
   });

@@ -46,6 +46,21 @@ export async function registrarAuditoria(
     });
 }
 
+/**
+ * Pide a Firebase Auth que envíe el correo "elige tu contraseña" (restablecimiento), en español.
+ * Así el administrador nunca conoce ni comparte contraseñas.
+ */
+export async function enviarCorreoContrasena(email: string) {
+  const apiKey = process.env.NEXT_PUBLIC_FIREBASE_API_KEY;
+  if (!apiKey) throw new Error("Falta NEXT_PUBLIC_FIREBASE_API_KEY");
+  const res = await fetch(`https://identitytoolkit.googleapis.com/v1/accounts:sendOobCode?key=${apiKey}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "X-Firebase-Locale": "es-419" },
+    body: JSON.stringify({ requestType: "PASSWORD_RESET", email }),
+  });
+  if (!res.ok) throw new ErrorHttp(502, "El usuario quedó creado, pero no se pudo enviar el correo. Usa “Reenviar correo”.");
+}
+
 /** Convierte cualquier error en una respuesta JSON { error } con el código adecuado. */
 export function respuestaError(e: unknown): Response {
   if (e instanceof ErrorHttp) return Response.json({ error: e.message }, { status: e.estado });

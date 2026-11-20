@@ -5,7 +5,8 @@ import { esRol } from "./permisos";
 export interface DatosUsuarioNuevo {
   nombre: string;
   email: string;
-  clave: string;
+  /** Opcional: si no viene, se envía un correo para que la persona elija su contraseña. */
+  clave: string | null;
   rol: Rol;
   supervisor: string | null;
 }
@@ -32,10 +33,10 @@ export function validarUsuarioNuevo(cuerpo: unknown): Resultado<DatosUsuarioNuev
   const c = (cuerpo ?? {}) as Record<string, unknown>;
   const nombre = limpiarTexto(c.nombre);
   const email = limpiarTexto(c.email).toLowerCase();
-  const clave = typeof c.clave === "string" ? c.clave : "";
+  const clave = typeof c.clave === "string" && c.clave !== "" ? c.clave : null;
   if (!nombre) return { ok: false, error: "Falta el nombre." };
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return { ok: false, error: "Correo inválido." };
-  if (clave.length < 6) return { ok: false, error: "La contraseña debe tener al menos 6 caracteres." };
+  if (clave !== null && clave.length < 6) return { ok: false, error: "La contraseña debe tener al menos 6 caracteres." };
   if (!esRol(c.rol)) return { ok: false, error: "Rol inválido." };
   const sup = validarRolSupervisor(c.rol, c.supervisor);
   if (!sup.ok) return sup;
