@@ -11,7 +11,8 @@
     "semilla": "tsx scripts/semilla.ts",
     "typecheck": "tsc --noEmit",
     "configurar-admin": "tsx scripts/configurar-admin.ts",
-    "crear-admin": "tsx scripts/crear-admin.ts"
+    "crear-admin": "tsx scripts/crear-admin.ts",
+    "desplegar-firestore": "tsx scripts/desplegar-firestore.ts"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",
