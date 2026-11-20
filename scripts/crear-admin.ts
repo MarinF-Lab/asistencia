@@ -31,7 +31,7 @@ async function enviarCorreoContrasena(email: string) {
 }
 
 async function main() {
-  const [emailArg, ...resto] = process.argv.slice(2);
+  const [emailArg, ...resto] = process.argv.slice(2).filter((a) => !a.startsWith("--"));
   const email = emailArg?.trim().toLowerCase();
   const nombre = resto.join(" ").trim();
   if (!email || !nombre) {
