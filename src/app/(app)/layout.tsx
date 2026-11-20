@@ -1,3 +1,5 @@
+import { Suspense } from "react";
+import { Loader2 } from "lucide-react";
 import { ShellApp } from "@/components/shell/shell-app";
 
 /**
@@ -7,6 +9,20 @@ import { ShellApp } from "@/components/shell/shell-app";
  */
 export const instant = false;
 
+function Cargando() {
+  return (
+    <div className="flex min-h-dvh items-center justify-center text-muted-foreground">
+      <Loader2 className="size-5 animate-spin" aria-label="Cargando" />
+    </div>
+  );
+}
+
 export default function LayoutApp({ children }: LayoutProps<"/">) {
-  return <ShellApp>{children}</ShellApp>;
+  // El menú usa usePathname(); en rutas dinámicas (/trabajadores/[rut]) eso solo se conoce
+  // en el navegador y Next.js exige un Suspense alrededor.
+  return (
+    <Suspense fallback={<Cargando />}>
+      <ShellApp>{children}</ShellApp>
+    </Suspense>
+  );
 }
