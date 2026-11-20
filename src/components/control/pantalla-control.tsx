@@ -1,0 +1,223 @@
+"use client";
+
+import { useEffect, useMemo, useState } from "react";
+import { ChevronLeft, ChevronRight, Loader2, Search } from "lucide-react";
+import { DetalleDia } from "@/components/control/detalle-dia";
+import { Leyenda, VISUAL_ESTADO } from "@/components/estados/estado-visual";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { useSesion } from "@/lib/auth/sesion";
+import { cargarPeriodo, mensajeErrorCarga, type DatosPeriodo } from "@/lib/datos/periodo";
+import {
+  calcularPeriodo,
+  ESTADOS_TOTALES,
+  formatearHoras,
+  type DiaTrabajador,
+  type TrabajadorEstado,
+} from "@/lib/estados/estados";
+import { diaCorto, esFinDeSemana, hoyISO, rangoFechas, sumarDias } from "@/lib/modelo/fechas";
+import { cn } from "@/lib/utils";
+
+const MESES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
+const CODIGO_TOTAL: Record<(typeof ESTADOS_TOTALES)[number], string> = {
+  Presente: "P",
+  "Falta entrada": "FE",
+  "Falta salida": "FS",
+  Ausente: "A",
+  Justificado: "J",
+};
+
+function limitesMes(mes: string) {
+  const [a, m] = mes.split("-").map(Number);
+  const desde = `${mes}-01`;
+  const siguiente = m === 12 ? `${a + 1}-01-01` : `${a}-${String(m + 1).padStart(2, "0")}-01`;
+  return { desde, hasta: sumarDias(siguiente, -1) };
+}
+function moverMes(mes: string, delta: number) {
+  const [a, m] = mes.split("-").map(Number);
+  const f = new Date(Date.UTC(a, m - 1 + delta, 1));
+  return `${f.getUTCFullYear()}-${String(f.getUTCMonth() + 1).padStart(2, "0")}`;
+}
+
+export function PantallaControl() {
+  const { usuario } = useSesion();
+  const hoy = hoyISO();
+  const [mes, setMes] = useState(hoy.slice(0, 7));
+  const [datos, setDatos] = useState<{ mes: string; valor: DatosPeriodo } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busqueda, setBusqueda] = useState("");
+  const [seleccion, setSeleccion] = useState<{ trabajador: TrabajadorEstado; dia: DiaTrabajador } | null>(null);
+  const { desde, hasta } = limitesMes(mes);
+
+  useEffect(() => {
+    if (!usuario) return;
+    let vigente = true;
+    cargarPeriodo(usuario, desde, hasta)
+      .then((valor) => {
+        if (!vigente) return;
+        setDatos({ mes, valor });
+        setError(null);
+      })
+      .catch((e) => {
+        console.error(e);
+        if (vigente) setError(mensajeErrorCarga(e));
+      });
+    return () => {
+      vigente = false;
+    };
+  }, [usuario, mes, desde, hasta]);
+
+  function cambiarMes(delta: number) {
+    setError(null);
+    setMes(moverMes(mes, delta));
+  }
+
+  const cargando = !error && datos?.mes !== mes;
+  const fechas = useMemo(() => rangoFechas(desde, hasta), [desde, hasta]);
+
+  const filas = useMemo(() => {
+    if (!datos || datos.mes !== mes) return [];
+    return calcularPeriodo({ desde, hasta, hoy, ...datos.valor });
+  }, [datos, mes, desde, hasta, hoy]);
+
+  const visibles = useMemo(() => {
+    const q = busqueda.trim().toUpperCase();
+    return q ? filas.filter((f) => f.trabajador.nombre.includes(q) || f.trabajador.rut.includes(q)) : filas;
+  }, [filas, busqueda]);
+
+  const feriados = datos?.valor.feriados ?? new Map<string, string>();
+  const [anio, numMes] = mes.split("-").map(Number);
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center gap-3">
+        <div className="flex items-center gap-1">
+          <Button variant="outline" size="icon" aria-label="Mes anterior" onClick={() => cambiarMes(-1)}>
+            <ChevronLeft />
+          </Button>
+          <span className="min-w-36 text-center font-medium capitalize">
+            {MESES[numMes - 1]} {anio}
+          </span>
+          <Button variant="outline" size="icon" aria-label="Mes siguiente" onClick={() => cambiarMes(1)}>
+            <ChevronRight />
+          </Button>
+        </div>
+        <div className="relative w-full sm:w-64">
+          <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
+          <Input
+            aria-label="Buscar trabajador"
+            placeholder="Buscar por nombre o RUT"
+            className="pl-8"
+            value={busqueda}
+            onChange={(e) => setBusqueda(e.target.value)}
+          />
+        </div>
+        {cargando && <Loader2 className="size-4 animate-spin text-muted-foreground" aria-label="Cargando" />}
+      </div>
+
+      <Leyenda />
+
+      {error && (
+        <Alert variant="destructive">
+          <AlertTitle>No se pudo cargar el control</AlertTitle>
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
+      )}
+
+      {!error && !cargando && filas.length === 0 && (
+        <p className="rounded-lg border border-dashed px-4 py-10 text-center text-sm text-muted-foreground">
+          No hay trabajadores con datos en este mes. Importa un archivo del control de acceso.
+        </p>
+      )}
+
+      {visibles.length > 0 && (
+        <div className="max-h-[calc(100dvh-15rem)] overflow-auto rounded-lg border">
+          <table className="border-separate border-spacing-0 text-xs">
+            <thead>
+              <tr>
+                <th className="sticky top-0 left-0 z-30 h-11 w-40 min-w-40 border-r border-b bg-muted px-2 text-left font-medium md:w-52 md:min-w-52">
+                  Trabajador
+                </th>
+                <th className="sticky top-0 z-20 hidden w-28 min-w-28 border-r border-b bg-muted px-2 text-left font-medium md:left-52 md:table-cell">
+                  Área
+                </th>
+                <th className="sticky top-0 z-20 hidden w-44 min-w-44 border-r border-b bg-muted px-2 text-left font-medium md:left-80 md:table-cell">
+                  Supervisor
+                </th>
+                {fechas.map((f) => {
+                  const libre = esFinDeSemana(f) || feriados.has(f);
+                  return (
+                    <th
+                      key={f}
+                      title={feriados.get(f)}
+                      className={cn(
+                        "sticky top-0 z-10 w-9 min-w-9 border-b bg-muted px-0 text-center font-medium leading-tight",
+                        libre && "text-muted-foreground",
+                        f === hoy && "bg-primary text-primary-foreground",
+                      )}
+                    >
+                      <span className="block text-[10px] font-normal">{diaCorto(f)}</span>
+                      {f.slice(8)}
+                    </th>
+                  );
+                })}
+                {ESTADOS_TOTALES.map((e) => (
+                  <th
+                    key={e}
+                    title={e}
+                    className="sticky top-0 z-10 w-9 min-w-9 border-b border-l bg-muted px-1 text-center font-semibold"
+                  >
+                    {CODIGO_TOTAL[e]}
+                  </th>
+                ))}
+                <th className="sticky top-0 z-10 w-14 min-w-14 border-b bg-muted px-1 text-center font-semibold" title="Horas trabajadas">
+                  Horas
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {visibles.map(({ trabajador: t, dias, totales, minutosTotales }) => (
+                <tr key={t.rut} className="group">
+                  <td className="sticky left-0 z-10 h-9 w-40 min-w-40 max-w-40 truncate border-r border-b bg-background px-2 font-medium group-hover:bg-muted md:w-52 md:min-w-52 md:max-w-52" title={t.nombre}>
+                    {t.nombre}
+                  </td>
+                  <td className="sticky z-10 hidden max-w-28 truncate border-r border-b bg-background px-2 text-muted-foreground group-hover:bg-muted md:left-52 md:table-cell" title={t.area}>
+                    {t.area}
+                  </td>
+                  <td className="sticky z-10 hidden max-w-44 truncate border-r border-b bg-background px-2 text-muted-foreground group-hover:bg-muted md:left-80 md:table-cell" title={t.supervisor}>
+                    {t.supervisor}
+                  </td>
+                  {dias.map((d) => (
+                    <td key={d.fecha} className={cn("border-b p-0.5", d.fecha === hoy && "bg-primary/5")}>
+                      <button
+                        type="button"
+                        onClick={() => setSeleccion({ trabajador: t, dia: d })}
+                        title={d.estado ? `${d.estado}${d.justificacion ? ` (${d.justificacion.tipo})` : ""}` : "Sin estado"}
+                        aria-label={`${t.nombre}, ${d.fecha}: ${d.estado ?? "sin estado"}`}
+                        className={cn(
+                          "flex h-7 w-8 items-center justify-center rounded text-[10px] font-semibold transition-transform hover:scale-110 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
+                          d.estado ? VISUAL_ESTADO[d.estado].celda : "text-muted-foreground/50",
+                        )}
+                      >
+                        {d.estado ? VISUAL_ESTADO[d.estado].codigo : "·"}
+                      </button>
+                    </td>
+                  ))}
+                  {ESTADOS_TOTALES.map((e) => (
+                    <td key={e} className="border-b border-l text-center tabular-nums">
+                      {totales[e] || <span className="text-muted-foreground/50">0</span>}
+                    </td>
+                  ))}
+                  <td className="border-b px-1 text-center tabular-nums">{formatearHoras(minutosTotales)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {usuario && <DetalleDia seleccion={seleccion} rol={usuario.rol} onCerrar={() => setSeleccion(null)} />}
+    </div>
+  );
+}

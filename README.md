@@ -77,6 +77,6 @@ src/app/                 páginas (Next.js App Router)
 1. ✅ Modelo de datos, reglas, índices y estructura
 2. ✅ Autenticación, roles y layout base
 3. ✅ Pantalla Importar
-4. Lógica de estados + pantalla Control
+4. ✅ Lógica de estados + pantalla Control
 5. Consulta, Justificaciones, Trabajadores, Panel, Configuración
 6. Exportación a Excel/PDF y auditoría
