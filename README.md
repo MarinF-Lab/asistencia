@@ -22,6 +22,14 @@ npm run dev
 | `npm test` | Pruebas unitarias (Vitest) |
 | `npm run typecheck` | Verificación de tipos |
 | `npm run semilla` | Precarga feriados de Chile 2026–2027 y tipos de justificación |
+| `npm run configurar-admin -- "C:\ruta\clave.json"` | Copia la clave de la cuenta de servicio a `.env.local` |
+| `npm run crear-admin -- correo@x.cl "Nombre"` | Crea el primer administrador (o da ese rol a un usuario existente) |
+
+## Modo demostración
+
+Con `NEXT_PUBLIC_MODO_DEMO=true` en `.env.local` la app no usa Firebase Auth: en la pantalla
+de ingreso se elige un rol (Administrador, Supervisor o Consulta) para recorrerla. Ponlo en
+`false` cuando exista el primer administrador.
 
 ## Firebase CLI (reglas e índices)
 
@@ -49,7 +57,7 @@ src/app/                 páginas (Next.js App Router)
 ## Fases
 
 1. ✅ Modelo de datos, reglas, índices y estructura
-2. Autenticación, roles y layout base
+2. ✅ Autenticación, roles y layout base
 3. Pantalla Importar
 4. Lógica de estados + pantalla Control
 5. Consulta, Justificaciones, Trabajadores, Panel, Configuración

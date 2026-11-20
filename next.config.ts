@@ -1,9 +1,14 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  /* config options here */
   cacheComponents: true,
   partialPrefetching: true,
+  experimental: {
+    // La app muestra datos solo después de que Firebase Auth confirma la sesión en el
+    // navegador, así que las páginas no pueden ser "instantáneas" desde el servidor.
+    // Se valida solo donde se declare `export const instant` explícitamente.
+    instantInsights: { validationLevel: "manual-warning" },
+  },
   turbopack: {
     rules: {
       "*.css": {
