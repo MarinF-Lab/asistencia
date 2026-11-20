@@ -79,4 +79,4 @@ src/app/                 páginas (Next.js App Router)
 3. ✅ Pantalla Importar
 4. ✅ Lógica de estados + pantalla Control
 5. ✅ Consulta, Justificaciones, Trabajadores, Panel, Configuración
-6. Exportación a Excel/PDF y auditoría
+6. ✅ Exportación a Excel/PDF y auditoría

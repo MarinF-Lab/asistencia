@@ -2,7 +2,9 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { ChevronLeft, ChevronRight, Loader2, Search } from "lucide-react";
+import { BotonesExportar, marcaGenerado } from "@/components/comunes/botones-exportar";
 import { DetalleDia } from "@/components/control/detalle-dia";
+import { tablaControl } from "@/lib/exportar/tablas";
 import { Leyenda, VISUAL_ESTADO } from "@/components/estados/estado-visual";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -114,6 +116,21 @@ export function PantallaControl() {
           />
         </div>
         {cargando && <Loader2 className="size-4 animate-spin text-muted-foreground" aria-label="Cargando" />}
+        <div className="sm:ml-auto">
+          <BotonesExportar
+            modoPdf="matriz"
+            deshabilitado={visibles.length === 0}
+            armar={() =>
+              tablaControl({
+                filas: visibles,
+                fechas,
+                mesTexto: `${MESES[numMes - 1]} ${anio}`,
+                busqueda: busqueda.trim(),
+                generado: marcaGenerado(usuario?.nombre ?? ""),
+              })
+            }
+          />
+        </div>
       </div>
 
       <Leyenda />

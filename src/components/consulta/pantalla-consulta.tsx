@@ -2,7 +2,9 @@
 
 import { Fragment, useMemo, useState } from "react";
 import { Loader2, SlidersHorizontal } from "lucide-react";
+import { BotonesExportar, marcaGenerado } from "@/components/comunes/botones-exportar";
 import { SelectorMultiple } from "@/components/comunes/selector-multiple";
+import { tablaConsulta } from "@/lib/exportar/tablas";
 import { InsigniaEstado, ORDEN_LEYENDA } from "@/components/estados/estado-visual";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -142,6 +144,20 @@ export function PantallaConsulta() {
             {grupos.length} trabajadores · {formatearHoras(totalMinutos) || "0:00"} h
           </p>
           {cargando && <Loader2 className="size-4 animate-spin text-muted-foreground" aria-label="Cargando" />}
+          <div className="ml-auto">
+            <BotonesExportar
+              modoPdf="lista"
+              deshabilitado={grupos.length === 0}
+              armar={() =>
+                tablaConsulta({
+                  grupos,
+                  filtros,
+                  nombres: new Map(opciones.trabajadores.map((t) => [t.rut, t.nombre])),
+                  generado: marcaGenerado(usuario?.nombre ?? ""),
+                })
+              }
+            />
+          </div>
         </div>
 
         {error && (

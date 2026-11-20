@@ -3,6 +3,7 @@ import {
   FileCheck2,
   LayoutDashboard,
   ListFilter,
+  ScrollText,
   Settings,
   Upload,
   Users,
@@ -25,6 +26,7 @@ export const MENU: ItemMenu[] = [
   { seccion: "trabajadores", href: "/trabajadores", titulo: "Trabajadores", icono: Users },
   { seccion: "importar", href: "/importar", titulo: "Importar", icono: Upload },
   { seccion: "configuracion", href: "/configuracion", titulo: "Configuración", icono: Settings },
+  { seccion: "auditoria", href: "/auditoria", titulo: "Auditoría", icono: ScrollText },
 ];
 
 /** Sección a la que pertenece una ruta ("/control/2026-11" → "control"). */

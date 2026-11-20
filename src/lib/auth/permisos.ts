@@ -13,7 +13,8 @@ export type Seccion =
   | "justificaciones"
   | "trabajadores"
   | "importar"
-  | "configuracion";
+  | "configuracion"
+  | "auditoria";
 
 /** Qué roles pueden entrar a cada sección. Las reglas de Firestore son la barrera real. */
 export const ACCESO: Record<Seccion, Rol[]> = {
@@ -24,6 +25,7 @@ export const ACCESO: Record<Seccion, Rol[]> = {
   trabajadores: ["admin", "supervisor", "consulta"],
   importar: ["admin"],
   configuracion: ["admin"],
+  auditoria: ["admin"],
 };
 
 export function puedeVer(rol: Rol | null | undefined, seccion: Seccion): boolean {
