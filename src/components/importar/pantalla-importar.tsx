@@ -26,6 +26,7 @@ import {
 } from "@/lib/importacion/plan";
 import { formatearFecha } from "@/lib/modelo/fechas";
 import { cn } from "@/lib/utils";
+import { BotonCtrlit } from "./boton-ctrlit";
 import { PanelDuplicados } from "./duplicados";
 import { TablaActualizadas, TablaErrores, TablaNuevas } from "./tablas";
 
@@ -331,6 +332,7 @@ export function PantallaImportar() {
   const leyendo = etapa.tipo === "leyendo";
   return (
     <div className="space-y-4">
+      <BotonCtrlit />
       <label
         onDragOver={(e) => {
           e.preventDefault();
