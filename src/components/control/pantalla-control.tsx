@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { ChevronLeft, ChevronRight, Loader2, Search } from "lucide-react";
+import { ChevronLeft, ChevronRight, Columns3, Loader2, Maximize2, Minimize2, Search } from "lucide-react";
 import { BotonesExportar, marcaGenerado } from "@/components/comunes/botones-exportar";
 import { DetalleDia } from "@/components/control/detalle-dia";
 import { tablaControl } from "@/lib/exportar/tablas";
@@ -30,6 +30,8 @@ const CODIGO_TOTAL: Record<(typeof ESTADOS_TOTALES)[number], string> = {
   Justificado: "J",
 };
 
+const CLAVE_AREA_SUP = "asistencia.control.areaSupervisor";
+
 function limitesMes(mes: string) {
   const [a, m] = mes.split("-").map(Number);
   const desde = `${mes}-01`;
@@ -51,6 +53,39 @@ export function PantallaControl() {
   const [busqueda, setBusqueda] = useState("");
   const [seleccion, setSeleccion] = useState<{ trabajador: TrabajadorEstado; dia: DiaTrabajador } | null>(null);
   const { desde, hasta } = limitesMes(mes);
+
+  // Pantalla completa: la tabla ocupa toda la ventana (se sale con Esc o con "Salir").
+  const [ampliado, setAmpliado] = useState(false);
+  useEffect(() => {
+    if (!ampliado) return;
+    const alTeclear = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !seleccion) setAmpliado(false);
+    };
+    const overflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    window.addEventListener("keydown", alTeclear);
+    return () => {
+      document.body.style.overflow = overflow;
+      window.removeEventListener("keydown", alTeclear);
+    };
+  }, [ampliado, seleccion]);
+
+  // Mostrar u ocultar las columnas Área y Supervisor (se recuerda en este navegador).
+  const [mostrarAreaSup, setMostrarAreaSup] = useState(() => {
+    try {
+      return localStorage.getItem(CLAVE_AREA_SUP) !== "no";
+    } catch {
+      return true;
+    }
+  });
+  function cambiarAreaSup(valor: boolean) {
+    setMostrarAreaSup(valor);
+    try {
+      localStorage.setItem(CLAVE_AREA_SUP, valor ? "si" : "no");
+    } catch {
+      /* sin almacenamiento: solo dura esta visita */
+    }
+  }
 
   useEffect(() => {
     if (!usuario) return;
@@ -91,8 +126,16 @@ export function PantallaControl() {
   const feriados = datos?.valor.feriados ?? new Map<string, string>();
   const [anio, numMes] = mes.split("-").map(Number);
 
+  const colExtra = mostrarAreaSup ? "hidden md:table-cell" : "hidden";
+
   return (
-    <div className="space-y-4">
+    <div
+      className={cn(
+        ampliado ? "fixed inset-0 z-40 flex flex-col gap-2 bg-background p-3 sm:p-4" : "space-y-4",
+      )}
+      role={ampliado ? "dialog" : undefined}
+      aria-label={ampliado ? "Control a pantalla completa" : undefined}
+    >
       <div className="flex flex-wrap items-center gap-3">
         <div className="flex items-center gap-1">
           <Button variant="outline" size="icon" aria-label="Mes anterior" onClick={() => cambiarMes(-1)}>
@@ -116,7 +159,25 @@ export function PantallaControl() {
           />
         </div>
         {cargando && <Loader2 className="size-4 animate-spin text-muted-foreground" aria-label="Cargando" />}
-        <div className="sm:ml-auto">
+        <div className="flex flex-wrap items-center gap-2 sm:ml-auto">
+          <Button
+            variant="outline"
+            size="sm"
+            className="hidden md:inline-flex"
+            aria-pressed={mostrarAreaSup}
+            onClick={() => cambiarAreaSup(!mostrarAreaSup)}
+            title={mostrarAreaSup ? "Ocultar las columnas Área y Supervisor" : "Mostrar las columnas Área y Supervisor"}
+          >
+            <Columns3 /> {mostrarAreaSup ? "Ocultar área y supervisor" : "Mostrar área y supervisor"}
+          </Button>
+          <Button
+            variant={ampliado ? "default" : "outline"}
+            size="sm"
+            onClick={() => setAmpliado(!ampliado)}
+            title={ampliado ? "Salir de pantalla completa (Esc)" : "Ver la tabla a pantalla completa"}
+          >
+            {ampliado ? <Minimize2 /> : <Maximize2 />} {ampliado ? "Salir" : "Ampliar"}
+          </Button>
           <BotonesExportar
             modoPdf="matriz"
             deshabilitado={visibles.length === 0}
@@ -149,17 +210,22 @@ export function PantallaControl() {
       )}
 
       {visibles.length > 0 && (
-        <div className="max-h-[calc(100dvh-15rem)] overflow-auto rounded-lg border">
+        <div
+          className={cn(
+            "overflow-auto rounded-lg border",
+            ampliado ? "min-h-0 flex-1" : "max-h-[calc(100dvh-13rem)]",
+          )}
+        >
           <table className="border-separate border-spacing-0 text-xs">
             <thead>
               <tr>
                 <th className="sticky top-0 left-0 z-30 h-11 w-40 min-w-40 border-r border-b bg-muted px-2 text-left font-medium md:w-52 md:min-w-52">
                   Trabajador
                 </th>
-                <th className="sticky top-0 z-20 hidden w-28 min-w-28 border-r border-b bg-muted px-2 text-left font-medium md:left-52 md:table-cell">
+                <th className={cn("sticky top-0 z-20 w-28 min-w-28 border-r border-b bg-muted px-2 text-left font-medium md:left-52", colExtra)}>
                   Área
                 </th>
-                <th className="sticky top-0 z-20 hidden w-44 min-w-44 border-r border-b bg-muted px-2 text-left font-medium md:left-80 md:table-cell">
+                <th className={cn("sticky top-0 z-20 w-44 min-w-44 border-r border-b bg-muted px-2 text-left font-medium md:left-80", colExtra)}>
                   Supervisor
                 </th>
                 {fechas.map((f) => {
@@ -199,10 +265,10 @@ export function PantallaControl() {
                   <td className="sticky left-0 z-10 h-9 w-40 min-w-40 max-w-40 truncate border-r border-b bg-background px-2 font-medium group-hover:bg-muted md:w-52 md:min-w-52 md:max-w-52" title={t.nombre}>
                     {t.nombre}
                   </td>
-                  <td className="sticky z-10 hidden max-w-28 truncate border-r border-b bg-background px-2 text-muted-foreground group-hover:bg-muted md:left-52 md:table-cell" title={t.area}>
+                  <td className={cn("sticky z-10 max-w-28 truncate border-r border-b bg-background px-2 text-muted-foreground group-hover:bg-muted md:left-52", colExtra)} title={t.area}>
                     {t.area}
                   </td>
-                  <td className="sticky z-10 hidden max-w-44 truncate border-r border-b bg-background px-2 text-muted-foreground group-hover:bg-muted md:left-80 md:table-cell" title={t.supervisor}>
+                  <td className={cn("sticky z-10 max-w-44 truncate border-r border-b bg-background px-2 text-muted-foreground group-hover:bg-muted md:left-80", colExtra)} title={t.supervisor}>
                     {t.supervisor}
                   </td>
                   {dias.map((d) => (
