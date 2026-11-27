@@ -1,4 +1,5 @@
 /** Exportación a PDF con jsPDF + jspdf-autotable (se carga solo al exportar). */
+import { ESTADOS_TOTALES } from "@/lib/estados/estados";
 import type { Estado } from "@/lib/modelo/tipos";
 import { textoCelda, type TablaExportable } from "./tablas";
 
@@ -12,6 +13,49 @@ const COLOR: Record<Estado, { fondo: [number, number, number]; texto: [number, n
   Ausente: { fondo: [239, 68, 68], texto: [255, 255, 255], codigo: "A" },
   Justificado: { fondo: [139, 92, 246], texto: [255, 255, 255], codigo: "J" },
 };
+
+const CODIGO_TOTAL: Record<string, string> = {
+  Presente: "P",
+  "Falta entrada": "FE",
+  "Falta salida": "FS",
+  Ausente: "A",
+  Justificado: "J",
+};
+
+/** Ancho (mm) de las columnas fijas de la matriz con letra de 9 pt; se escala con la letra. */
+const ANCHO_FIJA: Record<string, number> = { RUT: 24, Nombre: 64, Área: 30, Supervisor: 56 };
+const MARGEN = 7;
+const FORMATOS: { nombre: "a4" | "legal"; ancho: number }[] = [
+  { nombre: "a4", ancho: 297 },
+  { nombre: "legal", ancho: 356 },
+];
+
+interface Disposicion {
+  formato: "a4" | "legal";
+  letra: number;
+  anchos: number[];
+}
+
+/**
+ * Elige la letra más grande (hasta 10 pt) con la que la matriz cabe a lo ancho,
+ * probando primero A4 horizontal y luego oficio (legal) horizontal.
+ */
+export function disponerMatriz(encabezado: string[], columnasFijas: number): Disposicion {
+  const nDias = encabezado.length - columnasFijas - ESTADOS_TOTALES.length - 1;
+  for (let letra = 10; letra >= 6; letra -= 0.5) {
+    const k = letra / 9;
+    const anchos = [
+      ...encabezado.slice(0, columnasFijas).map((h) => (ANCHO_FIJA[h] ?? 30) * k),
+      ...Array(nDias).fill(Math.max(6, letra * 0.72)),
+      ...ESTADOS_TOTALES.map(() => Math.max(6.5, 8 * k)),
+      14 * k,
+    ];
+    const total = anchos.reduce((a, b) => a + b, 0);
+    for (const f of FORMATOS) if (total <= f.ancho - 2 * MARGEN) return { formato: f.nombre, letra, anchos };
+  }
+  // No cabe ni con la letra mínima: oficio con letra mínima (las columnas se ajustan solas).
+  return { formato: "legal", letra: 6, anchos: [] };
+}
 
 /** Descarga el PDF en el navegador. */
 export async function descargarPdf(t: TablaExportable, modo: "matriz" | "lista") {
@@ -28,53 +72,66 @@ export async function descargarPdf(t: TablaExportable, modo: "matriz" | "lista")
 export async function generarPdf(t: TablaExportable, modo: "matriz" | "lista"): Promise<ArrayBuffer> {
   const [{ jsPDF }, { autoTable }] = await Promise.all([import("jspdf"), import("jspdf-autotable")]);
   const matriz = modo === "matriz";
-  const doc = new jsPDF({ orientation: "landscape", unit: "mm", format: matriz ? "legal" : "a4" });
+  const fijas = t.columnasFijas ?? 4;
+  const disp = matriz ? disponerMatriz(t.encabezado, fijas) : null;
+  const letra = disp?.letra ?? 8.5;
+
+  const doc = new jsPDF({ orientation: "landscape", unit: "mm", format: disp?.formato ?? "a4" });
   const ancho = doc.internal.pageSize.getWidth();
 
-  doc.setFontSize(13);
-  doc.text(t.titulo, 10, 12);
-  doc.setFontSize(8);
+  doc.setFontSize(15);
+  doc.text(t.titulo, MARGEN, 13);
+  doc.setFontSize(9);
   doc.setTextColor(90);
-  t.subtitulo.forEach((s, i) => doc.text(s, 10, 17 + i * 3.6));
+  t.subtitulo.forEach((s, i) => doc.text(s, MARGEN, 19 + i * 4.2));
   doc.setTextColor(0);
-  const inicio = 17 + t.subtitulo.length * 3.6 + 1;
+  const inicio = 19 + t.subtitulo.length * 4.2 + 1;
 
-  // En la matriz, las celdas de estado muestran el código (P, A, FS…) con su color.
+  // En la matriz, las celdas de estado muestran el código (P, A, FS…) con su color,
+  // y los totales usan el código en el encabezado para ahorrar ancho.
   const cuerpo = t.filas.map((fila, i) =>
     fila.map((c, j) => {
       const e = t.estados?.[i]?.[j];
       return matriz && e ? COLOR[e].codigo : textoCelda(c);
     }),
   );
-  const head = t.encabezado2 ? [t.encabezado, t.encabezado2] : [t.encabezado];
+  const enc1 = matriz ? t.encabezado.map((h) => CODIGO_TOTAL[h] ?? h) : t.encabezado;
+  const head = t.encabezado2 ? [enc1, t.encabezado2] : [enc1];
   const subtotales = new Set(t.subtotales ?? []);
 
   autoTable(doc, {
     head,
     body: cuerpo,
     startY: inicio,
-    margin: { left: 6, right: 6 },
+    margin: { left: MARGEN, right: MARGEN, bottom: 12 },
     theme: "grid",
-    styles: { fontSize: matriz ? 5.5 : 7, cellPadding: matriz ? 0.6 : 1, overflow: "ellipsize", lineColor: 220, lineWidth: 0.1 },
+    styles: {
+      fontSize: letra,
+      cellPadding: matriz ? Math.max(0.6, letra * 0.11) : 1.3,
+      overflow: "ellipsize",
+      lineColor: 215,
+      lineWidth: 0.1,
+      valign: "middle",
+    },
     headStyles: { fillColor: [244, 244, 245], textColor: 30, fontStyle: "bold", halign: "center" },
     columnStyles: matriz
-      ? { 0: { cellWidth: 16 }, 1: { cellWidth: 38 }, 2: { cellWidth: 18 }, 3: { cellWidth: 30 } }
-      : { 0: { cellWidth: 50 }, 6: { cellWidth: 50 } },
+      ? Object.fromEntries((disp?.anchos ?? []).map((w, i) => [i, { cellWidth: w }]))
+      : { 0: { cellWidth: 55 }, 6: { cellWidth: 55 } },
     didParseCell: (d) => {
+      if (d.section === "head" && matriz && d.column.index < fijas) d.cell.styles.halign = "left";
       if (d.section !== "body") return;
       const e = t.estados?.[d.row.index]?.[d.column.index];
       if (e) {
         if (matriz) {
           d.cell.styles.fillColor = COLOR[e].fondo;
           d.cell.styles.textColor = COLOR[e].texto;
-          d.cell.styles.halign = "center";
           d.cell.styles.fontStyle = "bold";
         } else {
           d.cell.styles.textColor = COLOR[e].fondo[0] > 240 ? [146, 64, 14] : COLOR[e].fondo;
           d.cell.styles.fontStyle = "bold";
         }
       }
-      if (matriz && d.column.index >= 4) d.cell.styles.halign = "center";
+      if (matriz && d.column.index >= fijas) d.cell.styles.halign = "center";
       if (subtotales.has(d.row.index)) {
         d.cell.styles.fillColor = [244, 244, 245];
         d.cell.styles.fontStyle = "bold";
@@ -82,22 +139,37 @@ export async function generarPdf(t: TablaExportable, modo: "matriz" | "lista"): 
     },
     didDrawPage: () => {
       const pag = doc.getCurrentPageInfo().pageNumber;
-      doc.setFontSize(7);
+      doc.setFontSize(8);
       doc.setTextColor(120);
-      doc.text(`Página ${pag}`, ancho - 20, doc.internal.pageSize.getHeight() - 5);
+      doc.text(`Página ${pag}`, ancho - MARGEN - 14, doc.internal.pageSize.getHeight() - 5);
       doc.setTextColor(0);
     },
   });
 
   if (matriz) {
-    const y = (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 5;
-    doc.setFontSize(7);
-    let x = 10;
-    for (const [estado, c] of Object.entries(COLOR)) {
-      doc.setFillColor(...c.fondo);
-      doc.rect(x, y - 2.5, 4, 3, "F");
-      doc.text(`${c.codigo} = ${estado}`, x + 5, y);
-      x += 30;
+    let y = (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 6;
+    if (y > doc.internal.pageSize.getHeight() - 14) {
+      doc.addPage();
+      y = 15;
+    }
+    doc.setFontSize(9);
+    let x = MARGEN;
+    const leyenda = [
+      ...Object.entries(COLOR).map(([estado, c]) => ({ texto: `${c.codigo} = ${estado}`, fondo: c.fondo as [number, number, number] | null })),
+      { texto: "Totales: P, FE, FS, A, J = días por estado; Horas = horas trabajadas", fondo: null },
+    ];
+    for (const l of leyenda) {
+      const w = doc.getTextWidth(l.texto) + (l.fondo ? 6 : 0) + 6;
+      if (x + w > ancho - MARGEN) {
+        x = MARGEN;
+        y += 5;
+      }
+      if (l.fondo) {
+        doc.setFillColor(...l.fondo);
+        doc.rect(x, y - 3, 4, 4, "F");
+        doc.text(l.texto, x + 5.5, y);
+      } else doc.text(l.texto, x, y);
+      x += w;
     }
   }
 

@@ -42,9 +42,15 @@ describe.skipIf(!existsSync(XLS))("PDF con datos reales", () => {
       expect(new TextDecoder().decode(pdf.slice(0, 5))).toBe("%PDF-");
       expect(pdf.byteLength).toBeGreaterThan(5000);
     }
+    const base = { filas: periodo, fechas: rangoFechas("2026-11-01", "2026-11-30"), mesTexto: "noviembre 2026", busqueda: "", generado: "prueba" };
+    const mesSinCols = await generarPdf(tablaControl({ ...base, mostrarAreaSupervisor: false }), "matriz");
+    const semana = await generarPdf(tablaControl({ ...base, desde: "2026-11-16", hasta: "2026-11-22" }), "matriz");
+    for (const pdf of [mesSinCols, semana]) expect(new TextDecoder().decode(pdf.slice(0, 5))).toBe("%PDF-");
     if (SALIDA) {
       mkdirSync(SALIDA, { recursive: true });
       writeFileSync(join(SALIDA, "control.pdf"), Buffer.from(control));
+      writeFileSync(join(SALIDA, "control-sin-area-supervisor.pdf"), Buffer.from(mesSinCols));
+      writeFileSync(join(SALIDA, "control-semana.pdf"), Buffer.from(semana));
       writeFileSync(join(SALIDA, "consulta.pdf"), Buffer.from(consulta));
     }
   });

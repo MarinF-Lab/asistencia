@@ -2,8 +2,10 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { ChevronLeft, ChevronRight, Columns3, Loader2, Maximize2, Minimize2, Search } from "lucide-react";
-import { BotonesExportar, marcaGenerado } from "@/components/comunes/botones-exportar";
+import { toast } from "sonner";
+import { BotonesExportar, exportarArchivo, marcaGenerado } from "@/components/comunes/botones-exportar";
 import { DetalleDia } from "@/components/control/detalle-dia";
+import { DialogoPdf } from "@/components/control/dialogo-pdf";
 import { tablaControl } from "@/lib/exportar/tablas";
 import { Leyenda, VISUAL_ESTADO } from "@/components/estados/estado-visual";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -53,6 +55,8 @@ export function PantallaControl() {
   const [busqueda, setBusqueda] = useState("");
   const [seleccion, setSeleccion] = useState<{ trabajador: TrabajadorEstado; dia: DiaTrabajador } | null>(null);
   const { desde, hasta } = limitesMes(mes);
+
+  const [pdfAbierto, setPdfAbierto] = useState(false);
 
   // Pantalla completa: la tabla ocupa toda la ventana (se sale con Esc o con "Salir").
   const [ampliado, setAmpliado] = useState(false);
@@ -181,6 +185,7 @@ export function PantallaControl() {
           <BotonesExportar
             modoPdf="matriz"
             deshabilitado={visibles.length === 0}
+            alPdf={() => setPdfAbierto(true)}
             armar={() =>
               tablaControl({
                 filas: visibles,
@@ -301,6 +306,37 @@ export function PantallaControl() {
       )}
 
       {usuario && <DetalleDia seleccion={seleccion} rol={usuario.rol} onCerrar={() => setSeleccion(null)} />}
+
+      {pdfAbierto && (
+        <DialogoPdf
+          abierto
+          onCerrar={() => setPdfAbierto(false)}
+          fechas={fechas}
+          hoy={hoy}
+          mesTexto={`${MESES[numMes - 1]} ${anio}`}
+          areaSupervisorInicial={mostrarAreaSup}
+          onGenerar={async (opciones) => {
+            try {
+              await exportarArchivo(
+                "pdf",
+                tablaControl({
+                  filas: visibles,
+                  fechas,
+                  mesTexto: `${MESES[numMes - 1]} ${anio}`,
+                  busqueda: busqueda.trim(),
+                  generado: marcaGenerado(usuario?.nombre ?? ""),
+                  ...opciones,
+                }),
+                "matriz",
+                usuario,
+              );
+            } catch (e) {
+              console.error(e);
+              toast.error("No se pudo generar el PDF.");
+            }
+          }}
+        />
+      )}
     </div>
   );
 }

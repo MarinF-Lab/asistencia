@@ -28,39 +28,79 @@ export interface TablaExportable {
   estados?: (Estado | null)[][];
   /** Índices de filas que son subtotales (se destacan). */
   subtotales?: number[];
+  /** Cantidad de columnas fijas a la izquierda (RUT, Nombre…) antes de los días, en Control. */
+  columnasFijas?: number;
   nombreArchivo: string;
 }
 
-export function tablaControl(params: {
-  filas: FilaTrabajador[];
-  fechas: FechaISO[];
-  mesTexto: string;
-  busqueda: string;
-  generado: string;
-}): TablaExportable {
-  const { filas, fechas } = params;
-  const fijas = ["RUT", "Nombre", "Área", "Supervisor"];
+export interface OpcionesControl {
+  /** Subperíodo dentro del mes (por defecto, el mes completo). */
+  desde?: FechaISO;
+  hasta?: FechaISO;
+  mostrarRut?: boolean;
+  mostrarAreaSupervisor?: boolean;
+}
+
+export function tablaControl(
+  params: {
+    filas: FilaTrabajador[];
+    fechas: FechaISO[];
+    mesTexto: string;
+    busqueda: string;
+    generado: string;
+  } & OpcionesControl,
+): TablaExportable {
+  const desde = params.desde ?? params.fechas[0];
+  const hasta = params.hasta ?? params.fechas[params.fechas.length - 1];
+  const fechas = params.fechas.filter((f) => f >= desde && f <= hasta);
+  const conRut = params.mostrarRut ?? true;
+  const conAreaSup = params.mostrarAreaSupervisor ?? true;
+  const esMesCompleto = fechas.length === params.fechas.length;
+
+  const fijas = [...(conRut ? ["RUT"] : []), "Nombre", ...(conAreaSup ? ["Área", "Supervisor"] : [])];
+  const filas: Celda[][] = [];
+  const estados: (Estado | null)[][] = [];
+
+  for (const { trabajador: t, dias } of params.filas) {
+    const enRango = dias.filter((d) => d.fecha >= desde && d.fecha <= hasta);
+    // Quien no tiene ningún estado en el período elegido no aparece.
+    if (!enRango.some((d) => d.estado)) continue;
+    const totales = Object.fromEntries(ESTADOS_TOTALES.map((e) => [e, 0])) as Record<(typeof ESTADOS_TOTALES)[number], number>;
+    let minutos = 0;
+    for (const d of enRango) {
+      if (d.estado && d.estado in totales) totales[d.estado as (typeof ESTADOS_TOTALES)[number]]++;
+      minutos += d.minutos ?? 0;
+    }
+    const datosFijos = [...(conRut ? [formatearRut(t.rut)] : []), t.nombre, ...(conAreaSup ? [t.area, t.supervisor] : [])];
+    filas.push([...datosFijos, ...enRango.map((d) => d.estado), ...ESTADOS_TOTALES.map((e) => totales[e]), { minutos }]);
+    estados.push([...datosFijos.map(() => null), ...enRango.map((d) => d.estado), ...ESTADOS_TOTALES.map(() => null), null]);
+  }
+
   return {
     titulo: `Control de asistencia — ${params.mesTexto}`,
     subtitulo: [
-      `Período: ${formatearFecha(fechas[0])} al ${formatearFecha(fechas[fechas.length - 1])}`,
+      `Período: ${formatearFecha(desde)} al ${formatearFecha(hasta)}`,
       params.busqueda ? `Búsqueda: "${params.busqueda}"` : "Todos los trabajadores visibles",
       `Generado: ${params.generado}`,
     ],
     encabezado: [...fijas, ...fechas.map((f) => f.slice(8)), ...ESTADOS_TOTALES, "Horas"],
     encabezado2: [...fijas.map(() => ""), ...fechas.map(diaCorto), ...ESTADOS_TOTALES.map(() => ""), ""],
-    filas: filas.map(({ trabajador: t, dias, totales, minutosTotales }) => [
-      formatearRut(t.rut),
-      t.nombre,
-      t.area,
-      t.supervisor,
-      ...dias.map((d) => d.estado),
-      ...ESTADOS_TOTALES.map((e) => totales[e]),
-      { minutos: minutosTotales },
-    ]),
-    estados: filas.map(({ dias }) => [null, null, null, null, ...dias.map((d) => d.estado), ...ESTADOS_TOTALES.map(() => null), null]),
-    nombreArchivo: `control_${fechas[0].slice(0, 7)}`,
+    filas,
+    estados,
+    columnasFijas: fijas.length,
+    nombreArchivo: esMesCompleto ? `control_${desde.slice(0, 7)}` : `control_${desde}_${hasta}`,
   };
+}
+
+/** Semanas (lunes a domingo) que tocan un mes, recortadas a los días del mes. */
+export function semanasDelMes(fechas: FechaISO[]): { desde: FechaISO; hasta: FechaISO }[] {
+  const semanas: { desde: FechaISO; hasta: FechaISO }[] = [];
+  for (const f of fechas) {
+    const ultima = semanas[semanas.length - 1];
+    if (!ultima || diaCorto(f) === "Lun") semanas.push({ desde: f, hasta: f });
+    else ultima.hasta = f;
+  }
+  return semanas;
 }
 
 /** Texto legible de los filtros aplicados en Consulta. */
