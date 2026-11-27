@@ -25,6 +25,7 @@ const POR_PAGINA = 100;
 
 const ACCION: Record<AccionAuditoria, { texto: string; clase: string }> = {
   importar: { texto: "Importación", clase: "bg-emerald-100 text-emerald-800" },
+  "marcaciones.eliminar": { texto: "Eliminó marcaciones", clase: "bg-red-100 text-red-800" },
   "justificacion.crear": { texto: "Justificó", clase: "bg-violet-100 text-violet-800" },
   "justificacion.editar": { texto: "Editó justificación", clase: "bg-violet-100 text-violet-800" },
   "justificacion.eliminar": { texto: "Eliminó justificación", clase: "bg-red-100 text-red-800" },

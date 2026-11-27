@@ -27,6 +27,7 @@ import {
 import { formatearFecha } from "@/lib/modelo/fechas";
 import { cn } from "@/lib/utils";
 import { BotonCtrlit } from "./boton-ctrlit";
+import { EliminarRegistros } from "./eliminar-registros";
 import { PanelDuplicados } from "./duplicados";
 import { TablaActualizadas, TablaErrores, TablaNuevas } from "./tablas";
 
@@ -378,6 +379,7 @@ export function PantallaImportar() {
           <AlertDescription>{error}</AlertDescription>
         </Alert>
       )}
+      {!modoDemo && <EliminarRegistros />}
     </div>
   );
 }

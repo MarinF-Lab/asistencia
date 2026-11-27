@@ -116,6 +116,7 @@ export interface Usuario<T = unknown> {
 
 export const ACCIONES_AUDITORIA = [
   "importar",
+  "marcaciones.eliminar",
   "justificacion.crear",
   "justificacion.editar",
   "justificacion.eliminar",
