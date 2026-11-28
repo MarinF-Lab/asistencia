@@ -113,6 +113,54 @@ export async function eliminarHoraExtra(usuario: UsuarioSesion, h: HoraExtraList
   await lote.commit();
 }
 
+/**
+ * Aplica una importación de la plantilla: crea las nuevas y actualiza las que cambiaron,
+ * en lotes de hasta 500 operaciones; el registro de auditoría va en el último lote.
+ */
+export async function aplicarPlantilla(
+  usuario: UsuarioSesion,
+  nuevas: DatosHE[],
+  actualizadas: { id: string; cambios: Partial<DatosHE> }[],
+  detalle: string,
+  alAvanzar?: (hechas: number, total: number) => void,
+  extra: { eliminar?: string[]; tarifas?: Tarifa[] } = {},
+) {
+  const base = db();
+  type Op = (l: ReturnType<typeof writeBatch>) => void;
+  const ops: Op[] = [
+    ...(extra.tarifas ?? []).map<Op>((t) => (l) => l.set(doc(base, COL.tarifas, t.rut), { ...t, actualizadoEn: serverTimestamp() })),
+    ...(extra.eliminar ?? []).map<Op>((id) => (l) => l.delete(doc(base, COL.horasExtras, id))),
+    ...nuevas.map<Op>((r) => (l) =>
+      l.set(doc(collection(base, COL.horasExtras)), {
+        ...r,
+        creadoPor: usuario.uid,
+        creadoPorNombre: usuario.nombre,
+        creadoEn: serverTimestamp(),
+        actualizadoPor: null,
+        actualizadoEn: null,
+      }),
+    ),
+    ...actualizadas.map<Op>((a) => (l) =>
+      l.update(doc(base, COL.horasExtras, a.id), { ...a.cambios, actualizadoPor: usuario.uid, actualizadoEn: serverTimestamp() }),
+    ),
+  ];
+  const porLote = MAX_OPS_LOTE - 1;
+  for (let i = 0; i < ops.length; i += porLote) {
+    const lote = writeBatch(base);
+    ops.slice(i, i + porLote).forEach((op) => op(lote));
+    if (i + porLote >= ops.length)
+      auditarEnLote(lote, usuario, "horasExtras.crear", detalle, {
+        nuevas: nuevas.length,
+        actualizadas: actualizadas.length,
+        eliminadas: extra.eliminar?.length ?? 0,
+        tarifasNuevas: extra.tarifas?.length ?? 0,
+        origen: "plantilla",
+      });
+    await lote.commit();
+    alAvanzar?.(Math.min(i + porLote, ops.length), ops.length);
+  }
+}
+
 // ---------------- Configuración (regla del 100%) ----------------
 
 export async function cargarConfigHE(): Promise<ConfigHorasExtras> {
