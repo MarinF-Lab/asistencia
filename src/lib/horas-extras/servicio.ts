@@ -1,0 +1,159 @@
+"use client";
+
+import {
+  collection,
+  doc,
+  getDoc,
+  getDocs,
+  query,
+  serverTimestamp,
+  where,
+  writeBatch,
+  type Timestamp,
+} from "firebase/firestore";
+import type { UsuarioSesion } from "@/lib/auth/sesion";
+import { auditarEnLote } from "@/lib/datos/catalogos";
+import { db } from "@/lib/firebase/cliente";
+import { COL, MAX_OPS_LOTE } from "@/lib/modelo/colecciones";
+import { formatearFecha } from "@/lib/modelo/fechas";
+import type { FechaISO, Hora } from "@/lib/modelo/tipos";
+import { CONFIG_HE_DEFECTO, type ConfigHorasExtras, type HoraExtra, type OrigenHE, type Tarifa } from "./modelo";
+
+export type HoraExtraListado = Omit<HoraExtra, "creadoEn" | "actualizadoEn"> & { id: string; creadoEn: Date | null };
+
+export interface DatosHE {
+  rut: string;
+  nombre: string;
+  supervisor: string;
+  area: string;
+  fecha: FechaISO;
+  horas50: number;
+  horas100: number;
+  faena: string;
+  cultivo: string;
+  cargo: string;
+  entrada: Hora | null;
+  salida: Hora | null;
+  observacion: string;
+  origen: OrigenHE;
+}
+
+const equipo = (u: UsuarioSesion) =>
+  u.rol === "supervisor" && u.supervisor ? [where("supervisor", "==", u.supervisor)] : [];
+
+/**
+ * Horas extras de un período. Para supervisores se filtra por su equipo y luego por fecha en el
+ * navegador (así no hace falta un índice compuesto adicional).
+ */
+export async function cargarHorasExtras(usuario: UsuarioSesion, desde: FechaISO, hasta: FechaISO): Promise<HoraExtraListado[]> {
+  const restr = equipo(usuario);
+  const q = restr.length
+    ? query(collection(db(), COL.horasExtras), ...restr)
+    : query(collection(db(), COL.horasExtras), where("fecha", ">=", desde), where("fecha", "<=", hasta));
+  const snap = await getDocs(q);
+  return snap.docs
+    .map((d) => {
+      const x = d.data() as HoraExtra<Timestamp>;
+      return { ...x, id: d.id, creadoEn: x.creadoEn?.toDate?.() ?? null, actualizadoEn: undefined } as HoraExtraListado;
+    })
+    .filter((h) => h.fecha >= desde && h.fecha <= hasta)
+    .sort((a, b) => b.fecha.localeCompare(a.fecha) || a.nombre.localeCompare(b.nombre, "es"));
+}
+
+const total = (d: Pick<DatosHE, "horas50" | "horas100">) => d.horas50 + d.horas100;
+
+/** Crea un registro por cada trabajador elegido (en lotes), con auditoría. */
+export async function crearHorasExtras(usuario: UsuarioSesion, registros: DatosHE[], detalleExtra = "") {
+  const base = db();
+  for (let i = 0; i < registros.length; i += MAX_OPS_LOTE - 1) {
+    const grupo = registros.slice(i, i + MAX_OPS_LOTE - 1);
+    const lote = writeBatch(base);
+    for (const r of grupo) {
+      lote.set(doc(collection(base, COL.horasExtras)), {
+        ...r,
+        observacion: r.observacion.trim(),
+        creadoPor: usuario.uid,
+        creadoPorNombre: usuario.nombre,
+        creadoEn: serverTimestamp(),
+        actualizadoPor: null,
+        actualizadoEn: null,
+      });
+    }
+    const horas = grupo.reduce((s, r) => s + total(r), 0);
+    const fechas = [...new Set(grupo.map((r) => r.fecha))].sort();
+    auditarEnLote(
+      lote,
+      usuario,
+      "horasExtras.crear",
+      `Registró ${horas.toLocaleString("es-CL")} h extra (${grupo.length} registros, ${formatearFecha(fechas[0])}${fechas.length > 1 ? ` al ${formatearFecha(fechas[fechas.length - 1])}` : ""})${detalleExtra}.`,
+      { cantidad: grupo.length, origen: grupo[0]?.origen },
+    );
+    await lote.commit();
+  }
+}
+
+export async function editarHoraExtra(usuario: UsuarioSesion, h: HoraExtraListado, cambios: Partial<DatosHE>) {
+  const lote = writeBatch(db());
+  lote.update(doc(db(), COL.horasExtras, h.id), {
+    ...cambios,
+    ...(cambios.observacion !== undefined ? { observacion: cambios.observacion.trim() } : {}),
+    actualizadoPor: usuario.uid,
+    actualizadoEn: serverTimestamp(),
+  });
+  const antes = `${total(h)} h`;
+  const despues = `${(cambios.horas50 ?? h.horas50) + (cambios.horas100 ?? h.horas100)} h`;
+  auditarEnLote(lote, usuario, "horasExtras.editar", `Editó horas extras de ${h.nombre} del ${formatearFecha(h.fecha)}: ${antes} → ${despues}.`, { id: h.id });
+  await lote.commit();
+}
+
+export async function eliminarHoraExtra(usuario: UsuarioSesion, h: HoraExtraListado) {
+  const lote = writeBatch(db());
+  lote.delete(doc(db(), COL.horasExtras, h.id));
+  auditarEnLote(lote, usuario, "horasExtras.eliminar", `Eliminó ${total(h)} h extra de ${h.nombre} del ${formatearFecha(h.fecha)}.`, { id: h.id });
+  await lote.commit();
+}
+
+// ---------------- Configuración (regla del 100%) ----------------
+
+export async function cargarConfigHE(): Promise<ConfigHorasExtras> {
+  const s = await getDoc(doc(db(), COL.configuracion, "horasExtras"));
+  if (!s.exists()) return CONFIG_HE_DEFECTO;
+  const x = s.data();
+  return {
+    dias100: Array.isArray(x.dias100) ? x.dias100 : CONFIG_HE_DEFECTO.dias100,
+    feriados100: x.feriados100 !== false,
+  };
+}
+
+export async function guardarConfigHE(usuario: UsuarioSesion, config: ConfigHorasExtras, detalle: string) {
+  const lote = writeBatch(db());
+  lote.set(doc(db(), COL.configuracion, "horasExtras"), config);
+  auditarEnLote(lote, usuario, "configuracion.editar", detalle);
+  await lote.commit();
+}
+
+// ---------------- Tarifas ----------------
+
+/** Solo administrador y consulta pueden leerlas (las reglas lo impiden a supervisores). */
+export async function cargarTarifas(): Promise<Map<string, Tarifa>> {
+  const snap = await getDocs(collection(db(), COL.tarifas));
+  return new Map(snap.docs.map((d) => [d.id, d.data() as Tarifa]));
+}
+
+export async function guardarTarifas(usuario: UsuarioSesion, tarifas: Tarifa[], detalle: string) {
+  const base = db();
+  for (let i = 0; i < tarifas.length; i += MAX_OPS_LOTE - 1) {
+    const grupo = tarifas.slice(i, i + MAX_OPS_LOTE - 1);
+    const lote = writeBatch(base);
+    for (const t of grupo) lote.set(doc(base, COL.tarifas, t.rut), { ...t, actualizadoEn: serverTimestamp() });
+    if (i + MAX_OPS_LOTE - 1 >= tarifas.length) auditarEnLote(lote, usuario, "tarifas.editar", detalle, { cantidad: tarifas.length });
+    await lote.commit();
+  }
+}
+
+export async function eliminarTarifa(usuario: UsuarioSesion, t: Tarifa) {
+  const lote = writeBatch(db());
+  lote.delete(doc(db(), COL.tarifas, t.rut));
+  auditarEnLote(lote, usuario, "tarifas.editar", `Quitó la tarifa de ${t.nombre}.`);
+  await lote.commit();
+}

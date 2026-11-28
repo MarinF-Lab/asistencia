@@ -1,5 +1,6 @@
 import {
   CalendarDays,
+  Clock,
   FileCheck2,
   LayoutDashboard,
   ListFilter,
@@ -24,6 +25,7 @@ export const MENU: ItemMenu[] = [
   { seccion: "consulta", href: "/consulta", titulo: "Consulta", icono: ListFilter },
   { seccion: "justificaciones", href: "/justificaciones", titulo: "Justificaciones", icono: FileCheck2 },
   { seccion: "trabajadores", href: "/trabajadores", titulo: "Trabajadores", icono: Users },
+  { seccion: "horasExtras", href: "/horas-extras", titulo: "Horas extras", icono: Clock },
   { seccion: "importar", href: "/importar", titulo: "Importar", icono: Upload },
   { seccion: "configuracion", href: "/configuracion", titulo: "Configuración", icono: Settings },
   { seccion: "auditoria", href: "/auditoria", titulo: "Auditoría", icono: ScrollText },

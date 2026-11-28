@@ -35,6 +35,11 @@ const ACCION: Record<AccionAuditoria, { texto: string; clase: string }> = {
   "usuario.crear": { texto: "Creó usuario", clase: "bg-amber-100 text-amber-800" },
   "usuario.editar": { texto: "Editó usuario", clase: "bg-amber-100 text-amber-800" },
   exportar: { texto: "Exportó", clase: "bg-zinc-100 text-zinc-700" },
+  "horasExtras.crear": { texto: "Registró horas extras", clase: "bg-teal-100 text-teal-800" },
+  "horasExtras.editar": { texto: "Editó horas extras", clase: "bg-teal-100 text-teal-800" },
+  "horasExtras.eliminar": { texto: "Eliminó horas extras", clase: "bg-red-100 text-red-800" },
+  "tarifas.editar": { texto: "Tarifas", clase: "bg-zinc-100 text-zinc-700" },
+  "configuracion.editar": { texto: "Configuración", clase: "bg-zinc-100 text-zinc-700" },
 };
 
 interface Registro {

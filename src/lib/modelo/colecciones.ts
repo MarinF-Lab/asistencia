@@ -9,6 +9,9 @@ export const COL = {
   feriados: "feriados",
   usuarios: "usuarios",
   auditoria: "auditoria",
+  horasExtras: "horasExtras",
+  tarifas: "tarifas",
+  configuracion: "configuracion",
 } as const;
 
 /** Máximo de operaciones por batched write de Firestore. */

@@ -140,6 +140,64 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
+    // ---------- horasExtras/{autoId} ----------
+    function esHoras(v) { return v is number && v >= 0 && v <= 16; }
+    function horaExtraValida(d) {
+      return esRut(d.rut)
+        && textoCorto(d.nombre, 200)
+        && textoCorto(d.supervisor, 200)
+        && esFecha(d.fecha)
+        && esHoras(d.horas50) && esHoras(d.horas100)
+        && d.horas50 + d.horas100 > 0 && d.horas50 + d.horas100 <= 16
+        && textoCorto(d.faena, 100) && textoCorto(d.cultivo, 100) && textoCorto(d.cargo, 100)
+        && esHoraONula(d.entrada) && esHoraONula(d.salida)
+        && textoCorto(d.observacion, 1000)
+        && d.origen in ['manual', 'plantilla', 'sugerencia'];
+    }
+
+    match /horasExtras/{id} {
+      allow read: if veTodo() || esDeMiEquipo(resource.data);
+
+      allow create: if horaExtraValida(request.resource.data)
+        && request.resource.data.creadoPor == request.auth.uid
+        && request.resource.data.creadoEn == request.time
+        && (
+          isAdmin()
+          || (esDeMiEquipo(request.resource.data) && trabajadorEsDeMiEquipo(request.resource.data.rut))
+        );
+
+      allow update: if horaExtraValida(request.resource.data)
+        && request.resource.data.creadoPor == resource.data.creadoPor
+        && request.resource.data.creadoEn == resource.data.creadoEn
+        && request.resource.data.actualizadoPor == request.auth.uid
+        && request.resource.data.actualizadoEn == request.time
+        && (
+          isAdmin()
+          || (esDeMiEquipo(resource.data)
+              && esDeMiEquipo(request.resource.data)
+              && trabajadorEsDeMiEquipo(request.resource.data.rut))
+        );
+
+      allow delete: if isAdmin() || esDeMiEquipo(resource.data);
+    }
+
+    // ---------- tarifas/{rut} — valor hora de cada trabajador (no lo ven los supervisores) ----------
+    match /tarifas/{rut} {
+      allow read: if veTodo();
+      allow create, update: if isAdmin()
+        && request.resource.data.rut == rut && esRut(rut)
+        && request.resource.data.ordinaria is number && request.resource.data.ordinaria > 0
+        && textoCorto(request.resource.data.ficha, 20)
+        && textoCorto(request.resource.data.nombre, 200);
+      allow delete: if isAdmin();
+    }
+
+    // ---------- configuracion/{doc} — p. ej. regla del recargo 100% de horas extras ----------
+    match /configuracion/{doc} {
+      allow read: if tieneRol();
+      allow write: if isAdmin();
+    }
+
     // ---------- usuarios/{uid} — solo el servidor (Admin SDK) escribe ----------
     match /usuarios/{uid} {
       allow read: if isAdmin() || (signedIn() && request.auth.uid == uid);

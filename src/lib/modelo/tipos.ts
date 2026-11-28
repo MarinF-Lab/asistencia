@@ -126,6 +126,11 @@ export const ACCIONES_AUDITORIA = [
   "usuario.crear",
   "usuario.editar",
   "exportar",
+  "horasExtras.crear",
+  "horasExtras.editar",
+  "horasExtras.eliminar",
+  "tarifas.editar",
+  "configuracion.editar",
 ] as const;
 export type AccionAuditoria = (typeof ACCIONES_AUDITORIA)[number];
 

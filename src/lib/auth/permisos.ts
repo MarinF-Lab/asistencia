@@ -12,6 +12,7 @@ export type Seccion =
   | "consulta"
   | "justificaciones"
   | "trabajadores"
+  | "horasExtras"
   | "importar"
   | "configuracion"
   | "auditoria";
@@ -23,6 +24,7 @@ export const ACCESO: Record<Seccion, Rol[]> = {
   consulta: ["admin", "supervisor", "consulta"],
   justificaciones: ["admin", "supervisor", "consulta"],
   trabajadores: ["admin", "supervisor", "consulta"],
+  horasExtras: ["admin", "supervisor", "consulta"],
   importar: ["admin"],
   configuracion: ["admin"],
   auditoria: ["admin"],
