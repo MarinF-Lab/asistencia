@@ -10,7 +10,7 @@ import { useSesion } from "@/lib/auth/sesion";
 import { mensajeErrorCarga } from "@/lib/datos/periodo";
 import { leerHorario, textoHorario, type HorarioSemanal } from "@/lib/horas-extras/horario";
 import { guardarHorarios } from "@/lib/horas-extras/horarios-servicio";
-import { leerPesos, pesosEditable, valor100, valor50, type Tarifa } from "@/lib/horas-extras/modelo";
+import { leerPesos, pesosEditable, validarTarifa, type Tarifa } from "@/lib/horas-extras/modelo";
 import { cargarTarifa, guardarTarifas } from "@/lib/horas-extras/servicio";
 import type { Trabajador } from "@/lib/modelo/tipos";
 import { DialogoHorario, HORARIO_VACIO } from "./horarios";
@@ -92,7 +92,7 @@ function TarifaFicha({ t, editable }: { t: Ficha; editable: boolean }) {
   // undefined: cargando; null: sin tarifa.
   const [tarifa, setTarifa] = useState<Tarifa | null | undefined>(undefined);
   const [error, setError] = useState<string | null>(null);
-  const [edicion, setEdicion] = useState<{ ficha: string; ordinaria: string } | null>(null);
+  const [edicion, setEdicion] = useState<{ ficha: string; valor50: string; valor100: string } | null>(null);
   const [guardando, setGuardando] = useState(false);
 
   useEffect(() => {
@@ -108,12 +108,14 @@ function TarifaFicha({ t, editable }: { t: Ficha; editable: boolean }) {
   async function guardar(e: FormEvent) {
     e.preventDefault();
     if (!usuario || !edicion) return;
-    const ordinaria = leerPesos(edicion.ordinaria);
-    if (!ordinaria) return toast.error("Indica el valor de la hora ordinaria.");
-    const nueva: Tarifa = { rut: t.rut, nombre: t.nombre, ficha: edicion.ficha.trim(), ordinaria };
+    const valor50 = leerPesos(edicion.valor50);
+    const valor100 = leerPesos(edicion.valor100);
+    const problema = validarTarifa(valor50, valor100);
+    if (problema) return toast.error(problema);
+    const nueva: Tarifa = { rut: t.rut, nombre: t.nombre, ficha: edicion.ficha.trim(), valor50, valor100 };
     setGuardando(true);
     try {
-      await guardarTarifas(usuario, [nueva], `Tarifa de ${t.nombre}: hora ordinaria ${pesos(ordinaria)}.`);
+      await guardarTarifas(usuario, [nueva], `Tarifa de ${t.nombre}: 50% ${pesos(valor50)}, 100% ${pesos(valor100)}.`);
       setTarifa(nueva);
       setEdicion(null);
       toast.success("Tarifa guardada");
@@ -134,7 +136,13 @@ function TarifaFicha({ t, editable }: { t: Ficha; editable: boolean }) {
             variant="ghost"
             size="icon"
             aria-label="Editar tarifa"
-            onClick={() => setEdicion({ ficha: tarifa?.ficha ?? "", ordinaria: tarifa ? pesosEditable(tarifa.ordinaria) : "" })}
+            onClick={() =>
+              setEdicion({
+                ficha: tarifa?.ficha ?? "",
+                valor50: tarifa ? pesosEditable(tarifa.valor50) : "",
+                valor100: tarifa ? pesosEditable(tarifa.valor100) : "",
+              })
+            }
           >
             <Pencil />
           </Button>
@@ -150,16 +158,18 @@ function TarifaFicha({ t, editable }: { t: Ficha; editable: boolean }) {
             <span className="block text-xs text-muted-foreground">Ficha</span>
             <Input className="w-20" value={edicion.ficha} onChange={(e) => setEdicion({ ...edicion, ficha: e.target.value })} />
           </label>
-          <label className="space-y-1">
-            <span className="block text-xs text-muted-foreground">Hora ordinaria</span>
-            <Input
-              className="w-28"
-              inputMode="decimal"
-              placeholder="$"
-              value={edicion.ordinaria}
-              onChange={(e) => setEdicion({ ...edicion, ordinaria: e.target.value })}
-            />
-          </label>
+          {(["valor50", "valor100"] as const).map((campo) => (
+            <label key={campo} className="space-y-1">
+              <span className="block text-xs text-muted-foreground">{campo === "valor50" ? "Hora al 50%" : "Hora al 100%"}</span>
+              <Input
+                className="w-28"
+                inputMode="decimal"
+                placeholder="$"
+                value={edicion[campo]}
+                onChange={(e) => setEdicion({ ...edicion, [campo]: e.target.value })}
+              />
+            </label>
+          ))}
           <Button type="submit" disabled={guardando}>
             {guardando && <Loader2 className="animate-spin" aria-hidden />} Guardar
           </Button>
@@ -169,10 +179,8 @@ function TarifaFicha({ t, editable }: { t: Ficha; editable: boolean }) {
         </form>
       ) : tarifa ? (
         <ul className="text-sm">
-          <li>Hora ordinaria: {pesos(tarifa.ordinaria)}</li>
-          <li>
-            Al 50%: {pesos(valor50(tarifa))} · Al 100%: {pesos(valor100(tarifa))}
-          </li>
+          <li>Hora al 50%: {pesos(tarifa.valor50)}</li>
+          <li>Hora al 100%: {pesos(tarifa.valor100)}</li>
           <li className="text-muted-foreground">Ficha: {tarifa.ficha || "—"}</li>
         </ul>
       ) : (

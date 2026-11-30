@@ -12,7 +12,7 @@ import { parsearFecha, parsearHora } from "@/lib/modelo/fechas";
 import { limpiarTexto } from "@/lib/modelo/texto";
 import type { FechaISO, Hora } from "@/lib/modelo/tipos";
 import { claveDia } from "./horario";
-import { leerNumero, validarHoras, type Tarifa } from "./modelo";
+import { completarValores, leerNumero, validarHoras, type Tarifa } from "./modelo";
 
 export interface TrabajadorRef {
   rut: string;
@@ -120,11 +120,11 @@ export function interpretarBase(
     // Valor hora que trae la fila (VALOR 50% / VALOR 100%), para confirmar a la persona.
     const v50 = typeof r[5] === "number" && r[5] > 0 ? r[5] : null;
     const v100 = typeof r[6] === "number" && r[6] > 0 ? r[6] : null;
-    const ordinariaFila = v50 ? v50 / 1.5 : v100 ? v100 / 2 : null;
-    /** La tarifa guardada coincide con el valor de la fila (±$2), o no hay con qué comparar. */
+    const cerca = (valor: number | null, tarifa: number, margen: number) => valor === null || Math.abs(tarifa - valor) <= margen;
+    /** La tarifa guardada coincide con los valores de la fila (±$3 al 50% y ±$4 al 100%), o no hay con qué comparar. */
     const tarifaCalza = (rut: string) => {
       const t = tarifaDe.get(rut);
-      return !t || ordinariaFila === null || Math.abs(t.ordinaria - ordinariaFila) <= 2;
+      return !t || (cerca(v50, t.valor50, 3) && cerca(v100, t.valor100, 4));
     };
 
     // 1) por ficha, solo si el nombre de la fila también calza con esa persona
@@ -149,13 +149,17 @@ export function interpretarBase(
       continue;
     }
     if (!tarifaCalza(t.rut)) {
+      const tarifa = tarifaDe.get(t.rut)!;
+      const p = (x: number) => `$${Math.round(x).toLocaleString("es-CL")}`;
+      const deFila = [v50 !== null && `50%: ${p(v50)}`, v100 !== null && `100%: ${p(v100)}`].filter(Boolean).join(", ");
       err(
-        `El valor hora de la fila ($${Math.round(ordinariaFila!)} ordinaria) no coincide con la tarifa de ${t.nombre} ($${Math.round(tarifaDe.get(t.rut)!.ordinaria)}): podría ser otra persona`,
+        `El valor hora de la fila (${deFila}) no coincide con la tarifa de ${t.nombre} (50%: ${p(tarifa.valor50)}, 100%: ${p(tarifa.valor100)}): podría ser otra persona`,
       );
       continue;
     }
-    if (!tarifaDe.has(t.rut) && ordinariaFila && !tarifasPropuestas.has(t.rut))
-      tarifasPropuestas.set(t.rut, { rut: t.rut, nombre: t.nombre, ficha, ordinaria: Math.round(ordinariaFila * 100) / 100 });
+    const valores = completarValores(v50, v100);
+    if (!tarifaDe.has(t.rut) && valores && !tarifasPropuestas.has(t.rut))
+      tarifasPropuestas.set(t.rut, { rut: t.rut, nombre: t.nombre, ficha, ...valores });
 
     const horas50 = leerNumero(r[7]);
     const horas100 = leerNumero(r[8]);

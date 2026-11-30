@@ -15,7 +15,7 @@ import { aplicarPlantilla, cargarHorasExtras, cargarTarifas, type EliminadaHE } 
 import { cargarTrabajadoresBasicos } from "@/lib/justificaciones/servicio";
 import { diaCorto, formatearFecha } from "@/lib/modelo/fechas";
 import { cn } from "@/lib/utils";
-import { horasTxt } from "./registro-he";
+import { horasTxt, pesos } from "./registro-he";
 
 type Plan = ReturnType<typeof planPlantilla>;
 type Decision = "conservar" | "eliminar";
@@ -289,7 +289,7 @@ export function ImportarPlantillaHE() {
                 {tarifas.length > 0 && (
                   <li>
                     Se agregarán tarifas tomadas del valor hora de la plantilla para:{" "}
-                    {tarifas.map((t) => `${t.nombre} ($ ${t.ordinaria.toLocaleString("es-CL")} ordinaria)`).join(", ")}.
+                    {tarifas.map((t) => `${t.nombre} (50%: ${pesos(t.valor50)}, 100%: ${pesos(t.valor100)})`).join(", ")}.
                   </li>
                 )}
                 {plan.reemplazadas.length > 0 && (

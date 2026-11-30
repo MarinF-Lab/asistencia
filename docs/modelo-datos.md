@@ -37,6 +37,12 @@ conservan**, salvo que quien importa elija eliminarlos. Si conservarlos podría 
 lo mismo, hay que decidir antes de confirmar. Los datos de lo eliminado quedan en `auditoria`
 (`horasExtras.eliminar`), para poder volver a anotarlo.
 
+### `tarifas/{rut}`
+`rut, nombre, ficha, valor50, valor100, ordinaria, actualizadoEn`. Solo las leen administrador y
+consulta. El pago es **horas al 50% × `valor50` + horas al 100% × `valor100`**, con los valores de
+las columnas F y G de la hoja VALOR HORA. `ordinaria` es solo de referencia (la exigen las
+reglas). Las tarifas antiguas que solo tienen `ordinaria` se leen como × 1,5 y × 2.
+
 ### `marcaciones/{rut}_{AAAA-MM-DD}[_n]`
 Una fila del archivo del control de acceso. **Clave única = RUT + fecha de entrada**, que
 es también el ID del documento: reimportar el mismo período no duplica nada. Si se elige

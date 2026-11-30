@@ -4,13 +4,15 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { read, utils } from "xlsx";
 import {
+  completarValores,
   leerPesos,
+  leerTarifa,
   leerTarifasPlantilla,
   montoHE,
   recargoSugerido,
+  tarifaParaGuardar,
   validarHoras,
-  valor100,
-  valor50,
+  validarTarifa,
 } from "./modelo";
 
 const feriados = new Set(["2026-12-08"]);
@@ -29,13 +31,35 @@ describe("recargoSugerido", () => {
 });
 
 describe("montos", () => {
-  const t = { rut: "1-9", nombre: "X", ficha: "49", ordinaria: 3835 };
-  it("50% = ordinaria × 1,5 y 100% = ordinaria × 2 (como la plantilla)", () => {
-    expect(valor50(t)).toBe(5753); // la plantilla muestra 5.752 (truncado)
-    expect(valor100(t)).toBe(7670);
-    expect(montoHE({ horas50: 2, horas100: 0 }, t)).toBe(11505);
-    expect(montoHE({ horas50: 0, horas100: 7 }, t)).toBe(53690);
+  // Valores a propósito distintos de × 1,5 y × 2: el pago usa cada uno tal como viene.
+  const t = { rut: "1-9", nombre: "X", ficha: "49", valor50: 5000, valor100: 9000 };
+  it("usa directamente el valor 50% y el valor 100%", () => {
+    expect(montoHE({ horas50: 2, horas100: 0 }, t)).toBe(10000);
+    expect(montoHE({ horas50: 0, horas100: 7 }, t)).toBe(63000);
+    expect(montoHE({ horas50: 1.5, horas100: 1 }, t)).toBe(16500);
     expect(montoHE({ horas50: 1, horas100: 1 }, undefined)).toBeNull();
+  });
+  it("al guardar y volver a leer, conserva los dos valores", () => {
+    const guardada = tarifaParaGuardar(t);
+    expect(guardada.ordinaria).toBeGreaterThan(0); // la exigen las reglas de Firestore
+    expect(leerTarifa(guardada)).toEqual(t);
+  });
+  it("las tarifas antiguas (solo ordinaria) dan los mismos valores que F y G", () => {
+    expect(leerTarifa({ rut: "1-9", nombre: "X", ficha: "1", ordinaria: 2558.48 })).toEqual({
+      rut: "1-9", nombre: "X", ficha: "1", valor50: 3837.72, valor100: 5116.96,
+    });
+  });
+  it("si la fila de BASE trae un solo valor, calcula el otro", () => {
+    expect(completarValores(5000, 9000)).toEqual({ valor50: 5000, valor100: 9000 });
+    expect(completarValores(3837.72, null)).toEqual({ valor50: 3837.72, valor100: 5116.96 });
+    expect(completarValores(null, 5116.96)).toEqual({ valor50: 3837.72, valor100: 5116.96 });
+    expect(completarValores(null, null)).toBeNull();
+  });
+  it("exige los dos valores y que el de 100% no sea menor", () => {
+    expect(validarTarifa(5000, 9000)).toBeNull();
+    expect(validarTarifa(5000, 0)).toMatch(/50% y al 100%/);
+    expect(validarTarifa(0, 9000)).toMatch(/50% y al 100%/);
+    expect(validarTarifa(9000, 5000)).toMatch(/no puede ser menor/);
   });
   it("lee montos escritos de varias formas", () => {
     expect(leerPesos("3,835")).toBe(3835);
@@ -48,9 +72,7 @@ describe("montos", () => {
     expect(leerPesos("$ 2.558")).toBe(2558);
   });
   it("con la tarifa exacta, los montos calzan con la plantilla (2 h al 50% = $11.504)", () => {
-    const exacta = { rut: "1-9", nombre: "X", ficha: "227", ordinaria: 3834.64 };
-    expect(valor50(exacta)).toBe(5752); // la plantilla muestra 5.752
-    expect(valor100(exacta)).toBe(7669); // y 7.669
+    const exacta = { rut: "1-9", nombre: "X", ficha: "227", valor50: 5751.96, valor100: 7669.28 };
     expect(montoHE({ horas50: 2, horas100: 0 }, exacta)).toBe(11504);
   });
 });
@@ -73,8 +95,22 @@ describe("leerTarifasPlantilla", () => {
       ["999", "NADIE", "DESCONOCIDO", "", "1,000", "", ""],
     ];
     const r = leerTarifasPlantilla(celdas, [{ rut: "18426111-1", nombre: "ANDRÉS FRANCISCO MUÑOZ LILLO" }]);
-    expect(r.tarifas).toEqual([{ rut: "18426111-1", nombre: "ANDRÉS FRANCISCO MUÑOZ LILLO", ficha: "49", ordinaria: 3835 }]);
+    expect(r.tarifas).toEqual([{ rut: "18426111-1", nombre: "ANDRÉS FRANCISCO MUÑOZ LILLO", ficha: "49", valor50: 5752, valor100: 7669 }]);
     expect(r.sinCoincidencia).toEqual([{ ficha: "999", nombre: "NADIE DESCONOCIDO" }]);
+  });
+
+  it("toma las columnas F y G, no la ordinaria, y avisa si falta alguna", () => {
+    const r = leerTarifasPlantilla(
+      [
+        ["Ficha", "Nombres", "Apellidos", "Fecha Ingreso", "Ordinaria", "HHEE 50%", "HHEE 100%"],
+        [1, "ANA", "SOTO", "", 1000, 1700, 2500],
+        [2, "LUIS", "ROJAS", "", "", 1700, 2500],
+        [3, "EVA", "DIAZ", "", 1000, "", 2500],
+      ],
+      [{ rut: "a", nombre: "ANA SOTO" }, { rut: "b", nombre: "LUIS ROJAS" }, { rut: "c", nombre: "EVA DIAZ" }],
+    );
+    expect(r.tarifas.map((x) => [x.rut, x.valor50, x.valor100])).toEqual([["a", 1700, 2500], ["b", 1700, 2500]]);
+    expect(r.sinValor).toEqual([{ ficha: "3", nombre: "EVA DIAZ" }]);
   });
 });
 

@@ -17,7 +17,16 @@ import { db } from "@/lib/firebase/cliente";
 import { COL, MAX_OPS_LOTE } from "@/lib/modelo/colecciones";
 import { formatearFecha } from "@/lib/modelo/fechas";
 import type { FechaISO, Hora } from "@/lib/modelo/tipos";
-import { CONFIG_HE_DEFECTO, type ConfigHorasExtras, type HoraExtra, type OrigenHE, type Tarifa } from "./modelo";
+import {
+  CONFIG_HE_DEFECTO,
+  leerTarifa,
+  tarifaParaGuardar,
+  type ConfigHorasExtras,
+  type HoraExtra,
+  type OrigenHE,
+  type Tarifa,
+  type TarifaGuardada,
+} from "./modelo";
 
 export type HoraExtraListado = Omit<HoraExtra, "creadoEn" | "actualizadoEn"> & { id: string; creadoEn: Date | null };
 
@@ -152,7 +161,7 @@ export async function aplicarPlantilla(
   const eliminar = extra.eliminar ?? [];
   type Op = (l: ReturnType<typeof writeBatch>) => void;
   const ops: Op[] = [
-    ...(extra.tarifas ?? []).map<Op>((t) => (l) => l.set(doc(base, COL.tarifas, t.rut), { ...t, actualizadoEn: serverTimestamp() })),
+    ...(extra.tarifas ?? []).map<Op>((t) => (l) => l.set(doc(base, COL.tarifas, t.rut), { ...tarifaParaGuardar(t), actualizadoEn: serverTimestamp() })),
     ...nuevas.map<Op>((r) => (l) =>
       l.set(doc(collection(base, COL.horasExtras)), {
         ...r,
@@ -222,13 +231,13 @@ export async function guardarConfigHE(usuario: UsuarioSesion, config: ConfigHora
 /** Solo administrador y consulta pueden leerlas (las reglas lo impiden a supervisores). */
 export async function cargarTarifas(): Promise<Map<string, Tarifa>> {
   const snap = await getDocs(collection(db(), COL.tarifas));
-  return new Map(snap.docs.map((d) => [d.id, d.data() as Tarifa]));
+  return new Map(snap.docs.map((d) => [d.id, leerTarifa(d.data() as TarifaGuardada)]));
 }
 
 /** Tarifa de un trabajador (null si no tiene). Los supervisores no pueden leerla. */
 export async function cargarTarifa(rut: string): Promise<Tarifa | null> {
   const s = await getDoc(doc(db(), COL.tarifas, rut));
-  return s.exists() ? (s.data() as Tarifa) : null;
+  return s.exists() ? leerTarifa(s.data() as TarifaGuardada) : null;
 }
 
 export async function guardarTarifas(usuario: UsuarioSesion, tarifas: Tarifa[], detalle: string) {
@@ -236,7 +245,7 @@ export async function guardarTarifas(usuario: UsuarioSesion, tarifas: Tarifa[], 
   for (let i = 0; i < tarifas.length; i += MAX_OPS_LOTE - 1) {
     const grupo = tarifas.slice(i, i + MAX_OPS_LOTE - 1);
     const lote = writeBatch(base);
-    for (const t of grupo) lote.set(doc(base, COL.tarifas, t.rut), { ...t, actualizadoEn: serverTimestamp() });
+    for (const t of grupo) lote.set(doc(base, COL.tarifas, t.rut), { ...tarifaParaGuardar(t), actualizadoEn: serverTimestamp() });
     if (i + MAX_OPS_LOTE - 1 >= tarifas.length) auditarEnLote(lote, usuario, "tarifas.editar", detalle, { cantidad: tarifas.length });
     await lote.commit();
   }

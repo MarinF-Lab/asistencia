@@ -16,7 +16,7 @@ const trabajadores = [
   { rut: "11111111-1", nombre: "JUAN PEREZ SOTO", supervisor: "X", area: "FUNDO" },
   { rut: "22222222-2", nombre: "JUAN PEREZ ROJAS", supervisor: "X", area: "FUNDO" },
 ];
-const tarifas = [{ rut: "18426111-1", nombre: "ANDRES FRANCISCO MUÑOZ LILLO", ficha: "49", ordinaria: 3834.64 }];
+const tarifas = [{ rut: "18426111-1", nombre: "ANDRES FRANCISCO MUÑOZ LILLO", ficha: "49", valor50: 5751.96, valor100: 7669.28 }];
 
 describe("utilidades", () => {
   it("nombre corto calza con el completo (sin tildes, en orden)", () => {
@@ -58,8 +58,8 @@ describe("interpretarBase", () => {
   // Dos "JUAN PEREZ" con distinta tarifa: el valor hora de la fila decide quién es.
   const tarifas2 = [
     ...tarifas,
-    { rut: "11111111-1", nombre: "JUAN PEREZ SOTO", ficha: "59", ordinaria: 3834.64 },
-    { rut: "22222222-2", nombre: "JUAN PEREZ ROJAS", ficha: "", ordinaria: 2558.48 },
+    { rut: "11111111-1", nombre: "JUAN PEREZ SOTO", ficha: "59", valor50: 5751.96, valor100: 7669.28 },
+    { rut: "22222222-2", nombre: "JUAN PEREZ ROJAS", ficha: "", valor50: 3837.72, valor100: 5116.96 },
   ];
   const conValor = (fecha: number, ficha: unknown, nombre: string, h50: number, v50: number) => {
     const f = fila(fecha, ficha, nombre, h50, "");
@@ -83,7 +83,7 @@ describe("interpretarBase", () => {
     const sinRojas = tarifas2.filter((t) => t.rut !== "22222222-2"); // Rojas sin tarifa
     const r = interpretarBase([ENC, conValor(46329, "", "JUAN PEREZ", 2, 3837.72)], { trabajadores, tarifas: sinRojas });
     expect(r.filas.map((f) => f.rut)).toEqual(["22222222-2"]);
-    expect(r.tarifasPropuestas.map((t) => [t.rut, t.ordinaria])).toEqual([["22222222-2", 2558.48]]);
+    expect(r.tarifasPropuestas.map((t) => [t.rut, t.valor50, t.valor100])).toEqual([["22222222-2", 3837.72, 5116.96]]);
   });
 
   it("si la tarifa no coincide con el valor de la fila, no asigna y avisa", () => {
@@ -92,9 +92,17 @@ describe("interpretarBase", () => {
     expect(r.errores[0].motivo).toMatch(/podría ser otra persona/);
   });
 
+  it("también compara el valor 100%, y lo propone tal como viene", () => {
+    const f = conValor(46328, 49, "ANDRES MUÑOZ", 1, 5751.96);
+    f[6] = 9000;
+    expect(interpretarBase([ENC, f], { trabajadores, tarifas }).errores[0].motivo).toMatch(/100%: \$9\.000.*100%: \$7\.669/);
+    const nueva = interpretarBase([ENC, f], { trabajadores, tarifas: [] });
+    expect(nueva.tarifasPropuestas.map((t) => [t.valor50, t.valor100])).toEqual([[5751.96, 9000]]);
+  });
+
   it("propone la tarifa de la plantilla a quien no tiene", () => {
     const r = interpretarBase([ENC, conValor(46328, "", "BERNAVE SEPULVEDA", 1, 3837.72)], { trabajadores, tarifas });
-    expect(r.tarifasPropuestas).toEqual([{ rut: "18286834-5", nombre: "BERNAVE ANDRÉS SEPÚLVEDA LASTRA", ficha: "", ordinaria: 2558.48 }]);
+    expect(r.tarifasPropuestas).toEqual([{ rut: "18286834-5", nombre: "BERNAVE ANDRÉS SEPÚLVEDA LASTRA", ficha: "", valor50: 3837.72, valor100: 5116.96 }]);
   });
 
   it("suma filas repetidas del mismo trabajador, día, faena y cultivo", () => {
@@ -140,7 +148,7 @@ describe("planPlantilla", () => {
     it("pide decidir si las mismas horas pasaron a otra persona de nombre parecido", () => {
       const r = interpretarBase([ENC, fila(46328, 60, "JUAN PEREZ", 2, "")], {
         trabajadores,
-        tarifas: [{ rut: "22222222-2", nombre: "JUAN PEREZ ROJAS", ficha: "60", ordinaria: 2558.48 }],
+        tarifas: [{ rut: "22222222-2", nombre: "JUAN PEREZ ROJAS", ficha: "60", valor50: 3837.72, valor100: 5116.96 }],
       });
       const soto = { rut: "11111111-1", nombre: "JUAN PEREZ SOTO" };
       const plan = planPlantilla(r.filas, [g("antes", soto), g("otras-horas", { ...soto, horas50: 3 }), g("otro-nombre")]);

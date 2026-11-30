@@ -4,8 +4,8 @@
  * - Cada registro es un trabajador en un día, con horas al 50% y/o al 100%.
  * - El recargo sugerido es 100% en los días configurados (por defecto domingos) y en feriados;
  *   el resto 50%. Quien registra puede cambiarlo.
- * - Tarifas por trabajador: hora ordinaria; 50% = ordinaria × 1,5; 100% = ordinaria × 2
- *   (como la hoja VALOR HORA de la plantilla).
+ * - Tarifas por trabajador: valor de la hora al 50% y al 100%, tal como vienen en las columnas
+ *   F y G de la hoja VALOR HORA. La hora ordinaria no se usa para calcular.
  */
 import { diaSemana } from "@/lib/modelo/fechas";
 import { limpiarTexto } from "@/lib/modelo/texto";
@@ -41,9 +41,21 @@ export interface Tarifa {
   rut: string;
   nombre: string;
   ficha: string;
-  /** Valor de la hora ordinaria en pesos. */
-  ordinaria: number;
+  /** Valor en pesos de la hora extra al 50% (columna F de VALOR HORA). */
+  valor50: number;
+  /** Valor en pesos de la hora extra al 100% (columna G de VALOR HORA). */
+  valor100: number;
 }
+
+/**
+ * Lo que se guarda en la base de datos. `ordinaria` es solo de referencia: la exigen las reglas
+ * de Firestore y es lo único que tienen las tarifas guardadas antes de usar las columnas F y G.
+ */
+export type TarifaGuardada = Omit<Tarifa, "valor50" | "valor100"> & {
+  ordinaria: number;
+  valor50?: number;
+  valor100?: number;
+};
 
 /** configuracion/horasExtras */
 export interface ConfigHorasExtras {
@@ -56,8 +68,38 @@ export interface ConfigHorasExtras {
 export const CONFIG_HE_DEFECTO: ConfigHorasExtras = { dias100: [0], feriados100: true };
 export const NOMBRES_DIA = ["Domingo", "Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado"];
 
-export const FACTOR_50 = 1.5;
-export const FACTOR_100 = 2;
+const FACTOR_50 = 1.5;
+const FACTOR_100 = 2;
+const centavos = (n: number) => Math.round(n * 100) / 100;
+
+/** Lee una tarifa guardada. Las antiguas solo traen la ordinaria: ahí 50% = × 1,5 y 100% = × 2. */
+export function leerTarifa(g: TarifaGuardada): Tarifa {
+  return {
+    rut: g.rut,
+    nombre: g.nombre,
+    ficha: g.ficha,
+    valor50: g.valor50 ?? centavos(g.ordinaria * FACTOR_50),
+    valor100: g.valor100 ?? centavos(g.ordinaria * FACTOR_100),
+  };
+}
+
+export function tarifaParaGuardar(t: Tarifa): TarifaGuardada & Tarifa {
+  return { rut: t.rut, nombre: t.nombre, ficha: t.ficha, valor50: t.valor50, valor100: t.valor100, ordinaria: centavos(t.valor50 / FACTOR_50) };
+}
+
+/** Valores de una fila de BASE. Si trae solo uno de los dos, el otro se calcula a partir de ese. */
+export function completarValores(v50: number | null, v100: number | null): { valor50: number; valor100: number } | null {
+  const a = v50 ?? (v100 === null ? null : (v100 / FACTOR_100) * FACTOR_50);
+  const b = v100 ?? (v50 === null ? null : (v50 / FACTOR_50) * FACTOR_100);
+  return a === null || b === null ? null : { valor50: centavos(a), valor100: centavos(b) };
+}
+
+/** Validación de una tarifa. Devuelve un mensaje de error o null. */
+export function validarTarifa(valor50: number, valor100: number): string | null {
+  if (!(valor50 > 0) || !(valor100 > 0)) return "Indica el valor de la hora al 50% y al 100%.";
+  if (valor100 < valor50) return "El valor al 100% no puede ser menor que el valor al 50%.";
+  return null;
+}
 
 /** Recargo sugerido para una fecha según la configuración. */
 export function recargoSugerido(
@@ -70,17 +112,10 @@ export function recargoSugerido(
   return 50;
 }
 
-export function valor50(t: Tarifa) {
-  return Math.round(t.ordinaria * FACTOR_50);
-}
-export function valor100(t: Tarifa) {
-  return Math.round(t.ordinaria * FACTOR_100);
-}
-
-/** Monto en pesos de un registro (null si el trabajador no tiene tarifa). */
+/** Monto en pesos: horas × valor 50% + horas × valor 100% (null si el trabajador no tiene tarifa). */
 export function montoHE(he: Pick<HoraExtra, "horas50" | "horas100">, t: Tarifa | undefined): number | null {
   if (!t) return null;
-  return Math.round(he.horas50 * t.ordinaria * FACTOR_50 + he.horas100 * t.ordinaria * FACTOR_100);
+  return Math.round(he.horas50 * t.valor50 + he.horas100 * t.valor100);
 }
 
 /** Validación del formulario. Devuelve un mensaje de error o null. */
@@ -131,26 +166,34 @@ const normalNombre = (s: string) =>
     .replace(/\s+/g, " ");
 
 /**
- * Lee la hoja "VALOR HORA" de la plantilla (Ficha, Nombres, Apellidos, Fecha Ingreso, Ordinaria…)
- * y asocia cada fila a un trabajador por nombre completo.
+ * Lee la hoja "VALOR HORA" de la plantilla (Ficha, Nombres, Apellidos, Fecha Ingreso, Ordinaria,
+ * HHEE 50%, HHEE 100%) y asocia cada fila a un trabajador por nombre completo. Toma los valores de
+ * las columnas F (50%) y G (100%); si no son válidos, la fila queda en `sinValor`.
  */
 export function leerTarifasPlantilla(
   celdas: unknown[][],
   trabajadores: { rut: string; nombre: string }[],
-): { tarifas: Tarifa[]; sinCoincidencia: { ficha: string; nombre: string }[] } {
+): {
+  tarifas: Tarifa[];
+  sinCoincidencia: { ficha: string; nombre: string }[];
+  sinValor: { ficha: string; nombre: string }[];
+} {
   const enc = celdas.findIndex((r) => normalNombre(String(r?.[0] ?? "")) === "FICHA");
   if (enc < 0) throw new Error("No se encontró la hoja VALOR HORA (columna Ficha).");
   const porNombre = new Map(trabajadores.map((t) => [normalNombre(t.nombre), t]));
   const tarifas: Tarifa[] = [];
   const sinCoincidencia: { ficha: string; nombre: string }[] = [];
+  const sinValor: { ficha: string; nombre: string }[] = [];
   for (const r of celdas.slice(enc + 1)) {
     const ficha = limpiarTexto(r?.[0]);
     const nombre = normalNombre(`${limpiarTexto(r?.[1])} ${limpiarTexto(r?.[2])}`);
-    const ordinaria = leerPesos(r?.[4]);
-    if (!ficha || !nombre.trim() || !ordinaria) continue;
+    if (!ficha || !nombre.trim()) continue;
+    const valor50 = leerPesos(r?.[5]);
+    const valor100 = leerPesos(r?.[6]);
     const t = porNombre.get(nombre);
-    if (t) tarifas.push({ rut: t.rut, nombre: t.nombre, ficha, ordinaria });
-    else sinCoincidencia.push({ ficha, nombre });
+    if (!t) sinCoincidencia.push({ ficha, nombre });
+    else if (validarTarifa(valor50, valor100)) sinValor.push({ ficha, nombre });
+    else tarifas.push({ rut: t.rut, nombre: t.nombre, ficha, valor50, valor100 });
   }
-  return { tarifas, sinCoincidencia };
+  return { tarifas, sinCoincidencia, sinValor };
 }

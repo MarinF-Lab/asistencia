@@ -12,8 +12,7 @@ import {
   leerPesos,
   leerTarifasPlantilla,
   pesosEditable,
-  valor100,
-  valor50,
+  validarTarifa,
   type Tarifa,
 } from "@/lib/horas-extras/modelo";
 import { cargarTarifas, guardarTarifas } from "@/lib/horas-extras/servicio";
@@ -21,16 +20,22 @@ import { cargarTrabajadoresBasicos, type TrabajadorBasico } from "@/lib/justific
 import { formatearRut } from "@/lib/modelo/rut";
 import { pesos } from "@/components/horas-extras/registro-he";
 
-/** Tarifas por trabajador: importar desde la hoja VALOR HORA o editar a mano. */
+interface Edicion {
+  ficha: string;
+  valor50: string;
+  valor100: string;
+}
+
+/** Tarifas por trabajador (hora al 50% y al 100%): importar desde la hoja VALOR HORA o editar a mano. */
 export function TarifasTrabajadores() {
   const { usuario } = useSesion();
   const [trabajadores, setTrabajadores] = useState<TrabajadorBasico[] | null>(null);
   const [tarifas, setTarifas] = useState<Map<string, Tarifa>>(new Map());
-  const [edicion, setEdicion] = useState<Record<string, { ficha: string; ordinaria: string }>>({});
+  const [edicion, setEdicion] = useState<Record<string, Edicion>>({});
   const [version, setVersion] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [busqueda, setBusqueda] = useState("");
-  const [importe, setImporte] = useState<{ tarifas: Tarifa[]; sinCoincidencia: { ficha: string; nombre: string }[] } | null>(null);
+  const [importe, setImporte] = useState<ReturnType<typeof leerTarifasPlantilla> | null>(null);
   const [guardando, setGuardando] = useState(false);
 
   useEffect(() => {
@@ -53,6 +58,18 @@ export function TarifasTrabajadores() {
     const q = busqueda.trim().toUpperCase();
     return (trabajadores ?? []).filter((t) => !q || t.nombre.includes(q) || t.rut.includes(q) || (tarifas.get(t.rut)?.ficha ?? "") === q);
   }, [trabajadores, busqueda, tarifas]);
+
+  /** Lo que se está escribiendo o, si no se ha tocado, lo guardado. */
+  function edicionDe(rut: string): Edicion {
+    const actual = tarifas.get(rut);
+    return (
+      edicion[rut] ?? {
+        ficha: actual?.ficha ?? "",
+        valor50: actual ? pesosEditable(actual.valor50) : "",
+        valor100: actual ? pesosEditable(actual.valor100) : "",
+      }
+    );
+  }
 
   if (!usuario) return null;
   const conTarifa = (trabajadores ?? []).filter((t) => tarifas.has(t.rut)).length;
@@ -86,13 +103,17 @@ export function TarifasTrabajadores() {
 
   async function guardarFila(t: TrabajadorBasico) {
     if (!usuario) return;
-    const e = edicion[t.rut];
-    const actual = tarifas.get(t.rut);
-    const ordinaria = leerPesos(e?.ordinaria ?? actual?.ordinaria ?? "");
-    const ficha = (e?.ficha ?? actual?.ficha ?? "").trim();
-    if (!ordinaria) return toast.error("Indica el valor de la hora ordinaria.");
+    const e = edicionDe(t.rut);
+    const valor50 = leerPesos(e.valor50);
+    const valor100 = leerPesos(e.valor100);
+    const problema = validarTarifa(valor50, valor100);
+    if (problema) return toast.error(problema);
     try {
-      await guardarTarifas(usuario, [{ rut: t.rut, nombre: t.nombre, ficha, ordinaria }], `Tarifa de ${t.nombre}: hora ordinaria ${pesos(ordinaria)}.`);
+      await guardarTarifas(
+        usuario,
+        [{ rut: t.rut, nombre: t.nombre, ficha: e.ficha.trim(), valor50, valor100 }],
+        `Tarifa de ${t.nombre}: 50% ${pesos(valor50)}, 100% ${pesos(valor100)}.`,
+      );
       toast.success("Tarifa guardada");
       setVersion((v) => v + 1);
     } catch {
@@ -106,7 +127,7 @@ export function TarifasTrabajadores() {
         <div>
           <h3 className="font-medium">Tarifas por trabajador</h3>
           <p className="text-sm text-muted-foreground">
-            Valor de la hora ordinaria. 50% = ordinaria × 1,5 · 100% = ordinaria × 2. {conTarifa} de {trabajadores?.length ?? 0} trabajadores con tarifa.
+            Valor de la hora extra al 50% y al 100%, como en las columnas F y G de la hoja VALOR HORA. {conTarifa} de {trabajadores?.length ?? 0} trabajadores con tarifa.
           </p>
         </div>
         <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-1.5 text-sm font-medium hover:bg-muted">
@@ -136,6 +157,12 @@ export function TarifasTrabajadores() {
               <p>
                 No se encontraron en la asistencia (asígnalas a mano si corresponde):{" "}
                 {importe.sinCoincidencia.map((s) => `${s.nombre} (ficha ${s.ficha})`).join(", ")}.
+              </p>
+            )}
+            {importe.sinValor.length > 0 && (
+              <p>
+                No se importarán porque falta el valor al 50% o al 100% (columnas F y G), o el del 100% es menor:{" "}
+                {importe.sinValor.map((s) => `${s.nombre} (ficha ${s.ficha})`).join(", ")}.
               </p>
             )}
             <div className="flex gap-2">
@@ -171,20 +198,20 @@ export function TarifasTrabajadores() {
               <tr className="[&>th]:px-3 [&>th]:py-2 [&>th]:font-medium [&>th]:whitespace-nowrap">
                 <th>Trabajador</th>
                 <th>Ficha</th>
-                <th>Hora ordinaria</th>
-                <th className="text-right">50%</th>
-                <th className="text-right">100%</th>
+                <th>Hora al 50%</th>
+                <th>Hora al 100%</th>
                 <th />
               </tr>
             </thead>
             <tbody>
               {visibles.map((t) => {
                 const actual = tarifas.get(t.rut);
-                const e = edicion[t.rut];
-                const ordinariaTxt = e?.ordinaria ?? (actual ? pesosEditable(actual.ordinaria) : "");
-                const fichaTxt = e?.ficha ?? actual?.ficha ?? "";
-                const vista = { rut: t.rut, nombre: t.nombre, ficha: fichaTxt, ordinaria: leerPesos(ordinariaTxt) };
-                const cambiado = !!e && (leerPesos(e.ordinaria) !== (actual?.ordinaria ?? 0) || e.ficha !== (actual?.ficha ?? ""));
+                const e = edicionDe(t.rut);
+                const cambiar = (c: Partial<Edicion>) => setEdicion({ ...edicion, [t.rut]: { ...e, ...c } });
+                const cambiado =
+                  leerPesos(e.valor50) !== (actual?.valor50 ?? 0) ||
+                  leerPesos(e.valor100) !== (actual?.valor100 ?? 0) ||
+                  e.ficha !== (actual?.ficha ?? "");
                 return (
                   <tr key={t.rut} className="border-t">
                     <td className="max-w-60 px-3 py-1.5">
@@ -195,22 +222,22 @@ export function TarifasTrabajadores() {
                       <Input
                         aria-label={`Ficha de ${t.nombre}`}
                         className="h-8 w-20"
-                        value={fichaTxt}
-                        onChange={(ev) => setEdicion({ ...edicion, [t.rut]: { ficha: ev.target.value, ordinaria: ordinariaTxt } })}
+                        value={e.ficha}
+                        onChange={(ev) => cambiar({ ficha: ev.target.value })}
                       />
                     </td>
-                    <td className="px-3 py-1.5">
-                      <Input
-                        aria-label={`Hora ordinaria de ${t.nombre}`}
-                        inputMode="numeric"
-                        className="h-8 w-28"
-                        placeholder="$"
-                        value={ordinariaTxt}
-                        onChange={(ev) => setEdicion({ ...edicion, [t.rut]: { ficha: fichaTxt, ordinaria: ev.target.value } })}
-                      />
-                    </td>
-                    <td className="px-3 py-1.5 text-right tabular-nums text-muted-foreground">{vista.ordinaria ? pesos(valor50(vista)) : "—"}</td>
-                    <td className="px-3 py-1.5 text-right tabular-nums text-muted-foreground">{vista.ordinaria ? pesos(valor100(vista)) : "—"}</td>
+                    {(["valor50", "valor100"] as const).map((campo) => (
+                      <td key={campo} className="px-3 py-1.5">
+                        <Input
+                          aria-label={`Hora al ${campo === "valor50" ? "50%" : "100%"} de ${t.nombre}`}
+                          inputMode="decimal"
+                          className="h-8 w-28"
+                          placeholder="$"
+                          value={e[campo]}
+                          onChange={(ev) => cambiar({ [campo]: ev.target.value })}
+                        />
+                      </td>
+                    ))}
                     <td className="px-3 py-1.5 text-right">
                       {cambiado && (
                         <Button size="sm" onClick={() => guardarFila(t)}>
