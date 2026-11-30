@@ -22,6 +22,7 @@ import { diaCorto, formatearFecha, hoyISO, sumarDias } from "@/lib/modelo/fechas
 import { formatearRut } from "@/lib/modelo/rut";
 import type { Trabajador } from "@/lib/modelo/tipos";
 import { cn } from "@/lib/utils";
+import { HorarioYTarifa } from "./horario-y-tarifa";
 import { colorPorcentaje } from "./pantalla-trabajadores";
 
 const MESES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
@@ -114,10 +115,12 @@ export function FichaTrabajador() {
         <Dato etiqueta="Área" valor={t.area} />
         <Dato etiqueta="Supervisor" valor={t.supervisor} />
         <Dato etiqueta="Contrato" valor={t.contrato} />
-        <Dato etiqueta="Turno" valor={t.turno ?? ""} />
+        <Dato etiqueta="Último turno marcado" valor={t.turno ?? ""} />
         <Dato etiqueta="Fecha de ingreso" valor={formatearFecha(t.fechaIngreso)} />
         <Dato etiqueta="Última marcación" valor={formatearFecha(t.ultimaMarcacion)} />
       </dl>
+
+      <HorarioYTarifa key={rut} t={t} onGuardado={() => setVersion((v) => v + 1)} />
 
       {usuario.rol === "admin" && <EditarEstado t={t} onGuardado={() => setVersion((v) => v + 1)} />}
 

@@ -372,7 +372,7 @@ export function ImportarPlantillaHE() {
         {leyendo ? <Loader2 className="size-8 animate-spin text-primary" aria-hidden /> : <Upload className="size-8 text-primary" aria-hidden />}
         <span className="font-medium">{leyendo ? `Leyendo ${etapa.archivo}…` : "Arrastra aquí la plantilla de horas extras o haz clic para elegirla"}</span>
         <span className="text-sm text-muted-foreground">
-          Se lee la hoja BASE. Cada fila se asocia al trabajador por su ficha (de Tarifas) o por su nombre. Reimportar no duplica.
+          Se lee la hoja BASE. Cada fila se asocia al trabajador por su ficha (en Trabajadores → Tarifas) o por su nombre. Reimportar no duplica.
         </span>
         <input
           type="file"

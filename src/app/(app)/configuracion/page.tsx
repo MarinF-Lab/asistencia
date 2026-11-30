@@ -7,7 +7,7 @@ export const metadata: Metadata = { title: "Configuración" };
 export default function Pagina() {
   return (
     <>
-      <Encabezado titulo="Configuración" descripcion="Usuarios, feriados y tipos de justificación." />
+      <Encabezado titulo="Configuración" descripcion="Usuarios, feriados, recargo de horas extras y tipos de justificación." />
       <PantallaConfiguracion />
     </>
   );

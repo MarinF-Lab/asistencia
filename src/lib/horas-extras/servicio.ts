@@ -225,6 +225,12 @@ export async function cargarTarifas(): Promise<Map<string, Tarifa>> {
   return new Map(snap.docs.map((d) => [d.id, d.data() as Tarifa]));
 }
 
+/** Tarifa de un trabajador (null si no tiene). Los supervisores no pueden leerla. */
+export async function cargarTarifa(rut: string): Promise<Tarifa | null> {
+  const s = await getDoc(doc(db(), COL.tarifas, rut));
+  return s.exists() ? (s.data() as Tarifa) : null;
+}
+
 export async function guardarTarifas(usuario: UsuarioSesion, tarifas: Tarifa[], detalle: string) {
   const base = db();
   for (let i = 0; i < tarifas.length; i += MAX_OPS_LOTE - 1) {

@@ -26,7 +26,7 @@ pisa datos nuevos.
 fechaIngreso` (por defecto la primera marcación), `fechaBaja` (desde cuándo está inactivo),
 `ultimaMarcacion, actualizadoEn`.
 
-`horario` (opcional): horario semanal que define el administrador en Horas extras → Horarios.
+`horario` (opcional): horario semanal que define el administrador en Trabajadores → Horarios o en la ficha.
 Son 7 posiciones (0 = domingo) con `{ entrada, salida }` o `null` si es libre. Importar
 marcaciones no lo cambia. Solo se usa para sugerir horas extras en días **sin nada anotado**:
 las horas de la plantilla o registradas a mano siempre mandan y reemplazan a una sugerencia

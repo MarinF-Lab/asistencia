@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import { AlertTriangle, CheckCircle2, ChevronLeft, ChevronRight, Info, Loader2, RotateCcw } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -121,7 +122,17 @@ export function SugerenciasHE() {
           {sinHorario > 0 && (
             <p className="text-sm text-amber-700">
               {sinHorario === 1 ? "1 trabajador no tiene" : `${sinHorario} trabajadores no tienen`} horario, por lo que no se calculan sus sugerencias.{" "}
-              {usuario.rol === "admin" ? "Puedes agregarlo en la pestaña Horarios." : "Pídele al administrador que lo agregue."}
+              {usuario.rol === "admin" ? (
+                <>
+                  Puedes agregarlo en{" "}
+                  <Link href="/trabajadores" className="font-medium underline underline-offset-2">
+                    Trabajadores
+                  </Link>
+                  , pestaña Horarios.
+                </>
+              ) : (
+                "Pídele al administrador que lo agregue."
+              )}
             </p>
           )}
           <div className="grid grid-cols-2 gap-2 sm:max-w-xl">

@@ -140,7 +140,7 @@ export function interpretarBase(
       if (candidatos.length === 1) t = candidatos[0];
       else if (compatibles.length === 1) t = compatibles[0];
       else if (candidatos.length > 1) {
-        err(`"${nombreCorto}" coincide con ${candidatos.length} trabajadores y el valor hora no permite distinguirlos; agrega su ficha en Tarifas`);
+        err(`"${nombreCorto}" coincide con ${candidatos.length} trabajadores y el valor hora no permite distinguirlos; agrega su ficha en Trabajadores → Tarifas`);
         continue;
       }
     }

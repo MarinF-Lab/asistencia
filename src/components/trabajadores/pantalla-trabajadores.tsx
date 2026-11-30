@@ -5,11 +5,15 @@ import Link from "next/link";
 import { ChevronRight, Loader2, Search } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Input } from "@/components/ui/input";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { useSesion } from "@/lib/auth/sesion";
 import { usePeriodo } from "@/lib/datos/use-periodo";
 import { EXPLICACION_PORCENTAJE, porcentajeAsistencia } from "@/lib/estados/porcentaje";
 import { formatearFecha, hoyISO } from "@/lib/modelo/fechas";
 import { formatearRut } from "@/lib/modelo/rut";
 import { cn } from "@/lib/utils";
+import { HorariosTrabajadores } from "./horarios";
+import { TarifasTrabajadores } from "./tarifas";
 
 type FiltroActivo = "activos" | "inactivos" | "todos";
 
@@ -20,7 +24,32 @@ export function colorPorcentaje(p: number | null) {
   return "text-red-700";
 }
 
+/** El administrador también edita aquí los horarios y las tarifas; el resto solo ve el listado. */
 export function PantallaTrabajadores() {
+  const { usuario } = useSesion();
+  if (!usuario) return null;
+  if (usuario.rol !== "admin") return <Listado />;
+  return (
+    <Tabs defaultValue="listado">
+      <TabsList>
+        <TabsTrigger value="listado">Listado</TabsTrigger>
+        <TabsTrigger value="horarios">Horarios</TabsTrigger>
+        <TabsTrigger value="tarifas">Tarifas</TabsTrigger>
+      </TabsList>
+      <TabsContent value="listado" className="pt-3">
+        <Listado />
+      </TabsContent>
+      <TabsContent value="horarios" className="pt-3">
+        <HorariosTrabajadores />
+      </TabsContent>
+      <TabsContent value="tarifas" className="pt-3">
+        <TarifasTrabajadores />
+      </TabsContent>
+    </Tabs>
+  );
+}
+
+function Listado() {
   const hoy = hoyISO();
   const desde = `${hoy.slice(0, 7)}-01`;
   const { filas, datos, error, cargando } = usePeriodo(desde, hoy);

@@ -3,12 +3,11 @@
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { puedeJustificar } from "@/lib/auth/permisos";
 import { useSesion } from "@/lib/auth/sesion";
-import { HorariosHE } from "./horarios-he";
 import { ImportarPlantillaHE } from "./importar-plantilla-he";
 import { RegistroHE } from "./registro-he";
 import { SugerenciasHE } from "./sugerencias-he";
-import { TarifasYRecargo } from "./tarifas-he";
 
+/** Los horarios y tarifas están en Trabajadores; la regla del 100%, en Configuración. */
 export function PantallaHorasExtras() {
   const { usuario } = useSesion();
   if (!usuario) return null;
@@ -21,9 +20,7 @@ export function PantallaHorasExtras() {
         <TabsList>
           <TabsTrigger value="registro">Registro</TabsTrigger>
           <TabsTrigger value="sugerencias">Sugerencias</TabsTrigger>
-          {admin && <TabsTrigger value="horarios">Horarios</TabsTrigger>}
           {admin && <TabsTrigger value="importar">Importar plantilla</TabsTrigger>}
-          {admin && <TabsTrigger value="tarifas">Tarifas y recargo</TabsTrigger>}
         </TabsList>
       </div>
       <TabsContent value="registro" className="pt-3">
@@ -33,17 +30,9 @@ export function PantallaHorasExtras() {
         <SugerenciasHE />
       </TabsContent>
       {admin && (
-        <>
-          <TabsContent value="horarios" className="pt-3">
-            <HorariosHE />
-          </TabsContent>
-          <TabsContent value="importar" className="pt-3">
-            <ImportarPlantillaHE />
-          </TabsContent>
-          <TabsContent value="tarifas" className="pt-3">
-            <TarifasYRecargo />
-          </TabsContent>
-        </>
+        <TabsContent value="importar" className="pt-3">
+          <ImportarPlantillaHE />
+        </TabsContent>
       )}
     </Tabs>
   );

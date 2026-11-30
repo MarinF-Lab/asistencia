@@ -26,9 +26,10 @@ import { cn } from "@/lib/utils";
 
 /** Días de marcaciones que se miran para proponer horarios. */
 const DIAS_PROPUESTA = 45;
-const VACIO: HorarioSemanal = Array(7).fill(null);
+export const HORARIO_VACIO: HorarioSemanal = Array(7).fill(null);
 
-function DialogoHorario({
+/** Editor del horario semanal de uno o varios trabajadores. */
+export function DialogoHorario({
   trabajadores,
   inicial,
   aviso,
@@ -141,7 +142,7 @@ function DialogoHorario({
 }
 
 /** Horario semanal de cada trabajador (solo administrador). */
-export function HorariosHE() {
+export function HorariosTrabajadores() {
   const { usuario } = useSesion();
   const [trabajadores, setTrabajadores] = useState<TrabajadorHorario[] | null>(null);
   const [propuestas, setPropuestas] = useState<Map<string, PropuestaHorario | null> | null>(null);
@@ -349,7 +350,7 @@ export function HorariosHE() {
         <DialogoHorario
           key={editando.map((t) => t.rut).join()}
           trabajadores={editando}
-          inicial={(editando.length === 1 ? editando[0].horario : null) ?? propuestaDe?.horario ?? VACIO}
+          inicial={(editando.length === 1 ? editando[0].horario : null) ?? propuestaDe?.horario ?? HORARIO_VACIO}
           aviso={
             propuestaDe?.faltan.length
               ? `Propuesto desde las marcaciones. Revisa los días sin datos: ${propuestaDe.faltan.map((d) => NOMBRES_DIA[d].toLowerCase()).join(", ")}.`
