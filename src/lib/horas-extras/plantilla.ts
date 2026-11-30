@@ -11,6 +11,7 @@
 import { parsearFecha, parsearHora } from "@/lib/modelo/fechas";
 import { limpiarTexto } from "@/lib/modelo/texto";
 import type { FechaISO, Hora } from "@/lib/modelo/tipos";
+import { claveDia } from "./horario";
 import { leerNumero, validarHoras, type Tarifa } from "./modelo";
 
 export interface TrabajadorRef {
@@ -203,6 +204,7 @@ export interface HEGuardada {
   id: string;
   origen?: string;
   rut: string;
+  nombre?: string;
   fecha: FechaISO;
   faena: string;
   cultivo: string;
@@ -218,11 +220,16 @@ export interface HEGuardada {
  * sobrantes: registros importados antes desde una plantilla, dentro del mismo período, que ya
  * no están en el archivo (p. ej. se corrigió a quién correspondían). Los registros ingresados
  * a mano nunca se tocan.
+ *
+ * Lo anotado manda: si un día de la plantilla tenía horas aprobadas desde una sugerencia, estas
+ * quedan en `reemplazadas` (se quitan para no pagar dos veces el mismo día).
  */
 export function planPlantilla(filas: FilaHE[], guardadas: HEGuardada[]) {
   const enArchivo = new Set(filas.map(claveHE));
+  const diasArchivo = new Set(filas.map(claveDia));
   const sobrantes = guardadas.filter((g) => g.origen === "plantilla" && !enArchivo.has(claveHE(g)));
-  const porClave = new Map(guardadas.map((g) => [claveHE(g), g]));
+  const reemplazadas = guardadas.filter((g) => g.origen === "sugerencia" && diasArchivo.has(claveDia(g)));
+  const porClave = new Map(guardadas.filter((g) => g.origen !== "sugerencia").map((g) => [claveHE(g), g]));
   const nuevas: FilaHE[] = [];
   const actualizadas: { id: string; antes: HEGuardada; fila: FilaHE }[] = [];
   let sinCambios = 0;
@@ -239,5 +246,5 @@ export function planPlantilla(filas: FilaHE[], guardadas: HEGuardada[]) {
       sinCambios++;
     else actualizadas.push({ id: g.id, antes: g, fila: f });
   }
-  return { nuevas, actualizadas, sinCambios, sobrantes };
+  return { nuevas, actualizadas, sinCambios, sobrantes, reemplazadas };
 }

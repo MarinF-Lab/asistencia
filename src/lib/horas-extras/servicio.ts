@@ -62,12 +62,19 @@ export async function cargarHorasExtras(usuario: UsuarioSesion, desde: FechaISO,
 
 const total = (d: Pick<DatosHE, "horas50" | "horas100">) => d.horas50 + d.horas100;
 
-/** Crea un registro por cada trabajador elegido (en lotes), con auditoría. */
-export async function crearHorasExtras(usuario: UsuarioSesion, registros: DatosHE[], detalleExtra = "") {
+/**
+ * Crea un registro por cada trabajador elegido (en lotes), con auditoría. "reemplaza" son las
+ * sugerencias aprobadas de esos trabajadores ese día: se quitan en el mismo lote que su reemplazo.
+ */
+export async function crearHorasExtras(usuario: UsuarioSesion, registros: DatosHE[], reemplaza: HoraExtraListado[] = []) {
   const base = db();
-  for (let i = 0; i < registros.length; i += MAX_OPS_LOTE - 1) {
-    const grupo = registros.slice(i, i + MAX_OPS_LOTE - 1);
+  // Cada registro puede usar 2 operaciones (crear y quitar la sugerencia), más la auditoría.
+  const porLote = Math.floor((MAX_OPS_LOTE - 1) / 2);
+  for (let i = 0; i < registros.length; i += porLote) {
+    const grupo = registros.slice(i, i + porLote);
+    const quitar = reemplaza.filter((h) => grupo.some((r) => r.rut === h.rut && r.fecha === h.fecha));
     const lote = writeBatch(base);
+    for (const h of quitar) lote.delete(doc(base, COL.horasExtras, h.id));
     for (const r of grupo) {
       lote.set(doc(collection(base, COL.horasExtras)), {
         ...r,
@@ -85,15 +92,21 @@ export async function crearHorasExtras(usuario: UsuarioSesion, registros: DatosH
       lote,
       usuario,
       "horasExtras.crear",
-      `Registró ${horas.toLocaleString("es-CL")} h extra (${grupo.length} registros, ${formatearFecha(fechas[0])}${fechas.length > 1 ? ` al ${formatearFecha(fechas[fechas.length - 1])}` : ""})${detalleExtra}.`,
-      { cantidad: grupo.length, origen: grupo[0]?.origen },
+      `Registró ${horas.toLocaleString("es-CL")} h extra (${grupo.length} registros, ${formatearFecha(fechas[0])}${fechas.length > 1 ? ` al ${formatearFecha(fechas[fechas.length - 1])}` : ""})${quitar.length ? `; reemplazó ${quitar.length} ${quitar.length === 1 ? "sugerencia aprobada" : "sugerencias aprobadas"}` : ""}.`,
+      { cantidad: grupo.length, origen: grupo[0]?.origen, reemplazadas: quitar.length },
     );
     await lote.commit();
   }
 }
 
-export async function editarHoraExtra(usuario: UsuarioSesion, h: HoraExtraListado, cambios: Partial<DatosHE>) {
+export async function editarHoraExtra(
+  usuario: UsuarioSesion,
+  h: HoraExtraListado,
+  cambios: Partial<DatosHE>,
+  reemplaza: HoraExtraListado[] = [],
+) {
   const lote = writeBatch(db());
+  for (const s of reemplaza) lote.delete(doc(db(), COL.horasExtras, s.id));
   lote.update(doc(db(), COL.horasExtras, h.id), {
     ...cambios,
     ...(cambios.observacion !== undefined ? { observacion: cambios.observacion.trim() } : {}),
@@ -102,7 +115,10 @@ export async function editarHoraExtra(usuario: UsuarioSesion, h: HoraExtraListad
   });
   const antes = `${total(h)} h`;
   const despues = `${(cambios.horas50 ?? h.horas50) + (cambios.horas100 ?? h.horas100)} h`;
-  auditarEnLote(lote, usuario, "horasExtras.editar", `Editó horas extras de ${h.nombre} del ${formatearFecha(h.fecha)}: ${antes} → ${despues}.`, { id: h.id });
+  auditarEnLote(lote, usuario, "horasExtras.editar", `Editó horas extras de ${h.nombre} del ${formatearFecha(h.fecha)}: ${antes} → ${despues}${reemplaza.length ? " (reemplazó una sugerencia aprobada)" : ""}.`, {
+    id: h.id,
+    reemplazadas: reemplaza.length,
+  });
   await lote.commit();
 }
 

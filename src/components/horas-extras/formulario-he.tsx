@@ -11,6 +11,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import type { UsuarioSesion } from "@/lib/auth/sesion";
 import { recargoSugerido, validarHoras, NOMBRES_DIA, type ConfigHorasExtras } from "@/lib/horas-extras/modelo";
+import { aprobarSugerencia, DiaYaAnotado, sugerenciasAprobadas } from "@/lib/horas-extras/horarios-servicio";
 import { crearHorasExtras, editarHoraExtra, type HoraExtraListado } from "@/lib/horas-extras/servicio";
 import type { TrabajadorBasico } from "@/lib/justificaciones/servicio";
 import { diaSemana, hoyISO } from "@/lib/modelo/fechas";
@@ -21,6 +22,14 @@ export interface Sugerencias {
   faenas: string[];
   cultivos: string[];
   cargos: string[];
+}
+
+/** Sugerencia que se revisa antes de aprobar: el trabajador y la fecha quedan fijos. */
+export interface PropuestaHE {
+  trabajador: Pick<TrabajadorBasico, "rut" | "nombre" | "supervisor" | "area">;
+  fecha: string;
+  horas: number;
+  detalle: string;
 }
 
 /** Valores conocidos de la plantilla, para sugerir mientras no haya registros propios. */
@@ -40,6 +49,7 @@ export function FormularioHE({
   config,
   sugerencias,
   editando,
+  propuesta = null,
   onCerrar,
   onGuardado,
 }: {
@@ -49,12 +59,13 @@ export function FormularioHE({
   config: ConfigHorasExtras;
   sugerencias: Sugerencias;
   editando: HoraExtraListado | null;
+  propuesta?: PropuestaHE | null;
   onCerrar: () => void;
   onGuardado: () => void;
 }) {
   const [ruts, setRuts] = useState<string[]>(editando ? [editando.rut] : []);
-  const [fecha, setFecha] = useState(editando?.fecha ?? hoyISO());
-  const horasIniciales = editando ? editando.horas50 + editando.horas100 : 1;
+  const [fecha, setFecha] = useState(editando?.fecha ?? propuesta?.fecha ?? hoyISO());
+  const horasIniciales = editando ? editando.horas50 + editando.horas100 : (propuesta?.horas ?? 1);
   const [horas, setHoras] = useState(String(horasIniciales).replace(".", ","));
   const [recargoManual, setRecargoManual] = useState<50 | 100 | null>(
     editando ? (editando.horas100 > 0 ? 100 : 50) : null,
@@ -64,10 +75,12 @@ export function FormularioHE({
   const [faena, setFaena] = useState(editando?.faena ?? "");
   const [cultivo, setCultivo] = useState(editando?.cultivo ?? "");
   const [cargo, setCargo] = useState(editando?.cargo ?? "");
-  const [observacion, setObservacion] = useState(editando?.observacion ?? "");
+  const [observacion, setObservacion] = useState(editando?.observacion ?? propuesta?.detalle ?? "");
   const [guardando, setGuardando] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  // Una sugerencia pertenece a un solo día: no se puede mover de fecha.
+  const fechaFija = !!propuesta || editando?.origen === "sugerencia";
   const sugerido = recargoSugerido(fecha, feriados, config);
   const recargo = recargoManual ?? sugerido;
   const motivo =
@@ -94,7 +107,7 @@ export function FormularioHE({
     const horas100 = recargo === 100 ? h : 0;
     const err = validarHoras(horas50, horas100);
     if (err) return setError(err);
-    if (!editando && ruts.length === 0) return setError("Elige al menos un trabajador.");
+    if (!editando && !propuesta && ruts.length === 0) return setError("Elige al menos un trabajador.");
     if (!fecha) return setError("Indica la fecha.");
     const comun = {
       fecha,
@@ -109,14 +122,31 @@ export function FormularioHE({
     };
     setGuardando(true);
     try {
+      if (propuesta) {
+        const { rut, nombre, supervisor, area } = propuesta.trabajador;
+        await aprobarSugerencia(usuario, { ...comun, rut, nombre, supervisor, area, origen: "sugerencia" });
+        toast.success("Horas extras aprobadas");
+        return onGuardado();
+      }
+      // Lo anotado manda: reemplaza las sugerencias aprobadas de ese mismo día (no se suman).
+      const reemplaza =
+        editando?.origen === "sugerencia" ? [] : await sugerenciasAprobadas(usuario, fecha, editando ? [editando.rut] : ruts);
+      if (
+        reemplaza.length &&
+        !window.confirm(
+          `Ese día ya tiene horas aprobadas desde una sugerencia para: ${reemplaza.map((h) => h.nombre).join(", ")}.\n\nLo que estás anotando las reemplazará. ¿Continuar?`,
+        )
+      )
+        return;
       if (editando) {
-        await editarHoraExtra(usuario, editando, comun);
+        await editarHoraExtra(usuario, editando, comun, reemplaza);
         toast.success("Horas extras actualizadas");
       } else {
         const elegidos = trabajadores.filter((t) => ruts.includes(t.rut));
         await crearHorasExtras(
           usuario,
           elegidos.map((t) => ({ ...comun, rut: t.rut, nombre: t.nombre, supervisor: t.supervisor, area: t.area, origen: "manual" as const })),
+          reemplaza,
         );
         toast.success(elegidos.length === 1 ? "Horas extras registradas" : `Registradas para ${elegidos.length} trabajadores`);
       }
@@ -124,9 +154,11 @@ export function FormularioHE({
     } catch (err2) {
       console.error(err2);
       setError(
-        (err2 as { code?: string })?.code === "permission-denied"
-          ? "No tienes permiso para registrar horas a este trabajador."
-          : "No se pudo guardar. Inténtalo de nuevo.",
+        err2 instanceof DiaYaAnotado
+          ? "Ese día ya tiene horas anotadas, así que no se aprobó la sugerencia. Cierra esta ventana y actualiza la lista."
+          : (err2 as { code?: string })?.code === "permission-denied"
+            ? "No tienes permiso para registrar horas a este trabajador."
+            : "No se pudo guardar. Inténtalo de nuevo.",
       );
     } finally {
       setGuardando(false);
@@ -155,14 +187,16 @@ export function FormularioHE({
     <Dialog open onOpenChange={(o) => !o && !guardando && onCerrar()}>
       <DialogContent className="max-h-[92dvh] overflow-y-auto sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle>{editando ? "Editar horas extras" : "Registrar horas extras"}</DialogTitle>
+          <DialogTitle>{editando ? "Editar horas extras" : propuesta ? "Revisar sugerencia" : "Registrar horas extras"}</DialogTitle>
           <DialogDescription>
-            {editando ? editando.nombre : "Puedes registrar las mismas horas a varios trabajadores a la vez."}
+            {propuesta
+              ? `${propuesta.trabajador.nombre}. Ajusta las horas y completa la faena y el cultivo antes de aprobar.`
+              : (editando?.nombre ?? "Puedes registrar las mismas horas a varios trabajadores a la vez.")}
           </DialogDescription>
         </DialogHeader>
 
         <form id="form-he" onSubmit={guardar} className="space-y-4">
-          {!editando && (
+          {!editando && !propuesta && (
             <SelectorMultiple
               etiqueta="Trabajadores"
               opciones={trabajadores.map((t) => ({ valor: t.rut, etiqueta: t.nombre, detalle: `${formatearRut(t.rut)} · ${t.supervisor}` }))}
@@ -178,6 +212,7 @@ export function FormularioHE({
                 id="he-fecha"
                 type="date"
                 required
+                disabled={fechaFija}
                 max={hoyISO()}
                 value={fecha}
                 onChange={(e) => {
@@ -258,7 +293,7 @@ export function FormularioHE({
             Cancelar
           </Button>
           <Button type="submit" form="form-he" disabled={guardando}>
-            {guardando && <Loader2 className="animate-spin" aria-hidden />} Guardar
+            {guardando && <Loader2 className="animate-spin" aria-hidden />} {propuesta ? "Aprobar" : "Guardar"}
           </Button>
         </DialogFooter>
       </DialogContent>

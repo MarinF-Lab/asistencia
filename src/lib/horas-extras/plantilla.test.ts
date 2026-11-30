@@ -123,6 +123,17 @@ describe("planPlantilla", () => {
     const plan = planPlantilla(filas, [g("ok", "18426111-1", "plantilla"), g("mal", "11111111-1", "plantilla"), g("mano", "22222222-2", "manual")]);
     expect(plan.sobrantes.map((s) => s.id)).toEqual(["mal"]);
   });
+
+  it("lo anotado reemplaza a la sugerencia del mismo día, aunque coincidan faena y cultivo", () => {
+    const { filas } = interpretarBase([ENC, fila(46328, 49, "ANDRES MUÑOZ", 2, "")], { trabajadores, tarifas });
+    const g = (id: string, fecha: string, faena: string) => ({ id, origen: "sugerencia", rut: "18426111-1", fecha, faena, cultivo: "AGRICOLA", horas50: 2, horas100: 0, cargo: "JORNAL", entrada: null, salida: null });
+    for (const faena of ["VARIOS", ""]) {
+      const plan = planPlantilla(filas, [g("mismo-dia", "2026-11-02", faena), g("otro-dia", "2026-11-03", faena)]);
+      expect(plan.reemplazadas.map((s) => s.id)).toEqual(["mismo-dia"]);
+      expect(plan.nuevas).toHaveLength(1);
+      expect(plan.sobrantes).toEqual([]);
+    }
+  });
 });
 
 const PLANTILLA = join(homedir(), "Downloads", "PLANTILLA HORAS EXTRAS NOVIEMBRE 2026.xlsx");

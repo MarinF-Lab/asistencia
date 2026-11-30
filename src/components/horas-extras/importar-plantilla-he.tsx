@@ -79,7 +79,7 @@ export function ImportarPlantillaHE() {
   async function confirmar() {
     if (etapa.tipo !== "revision" || !usuario) return;
     const { plan, archivo, desde, hasta, errores, tarifas } = etapa;
-    const total = plan.nuevas.length + plan.actualizadas.length + plan.sobrantes.length + tarifas.length;
+    const total = plan.nuevas.length + plan.actualizadas.length + plan.sobrantes.length + plan.reemplazadas.length + tarifas.length;
     setEtapa({ tipo: "guardando", hechas: 0, total });
     try {
       await aplicarPlantilla(
@@ -89,13 +89,13 @@ export function ImportarPlantillaHE() {
           id: a.id,
           cambios: { horas50: a.fila.horas50, horas100: a.fila.horas100, cargo: a.fila.cargo, entrada: a.fila.entrada, salida: a.fila.salida },
         })),
-        `Importó horas extras de ${archivo} (${formatearFecha(desde)} al ${formatearFecha(hasta)}): ${plan.nuevas.length} nuevas, ${plan.actualizadas.length} actualizadas, ${plan.sinCambios} sin cambios${plan.sobrantes.length ? `, ${plan.sobrantes.length} eliminadas (ya no estaban en la plantilla)` : ""}${tarifas.length ? `, ${tarifas.length} tarifas nuevas` : ""}${errores.length ? `, ${errores.length} filas con error` : ""}.`,
+        `Importó horas extras de ${archivo} (${formatearFecha(desde)} al ${formatearFecha(hasta)}): ${plan.nuevas.length} nuevas, ${plan.actualizadas.length} actualizadas, ${plan.sinCambios} sin cambios${plan.sobrantes.length ? `, ${plan.sobrantes.length} eliminadas (ya no estaban en la plantilla)` : ""}${plan.reemplazadas.length ? `, ${plan.reemplazadas.length} sugerencias reemplazadas por lo anotado` : ""}${tarifas.length ? `, ${tarifas.length} tarifas nuevas` : ""}${errores.length ? `, ${errores.length} filas con error` : ""}.`,
         (hechas, t) => setEtapa({ tipo: "guardando", hechas, total: t }),
-        { eliminar: plan.sobrantes.map((s) => s.id), tarifas },
+        { eliminar: [...plan.sobrantes, ...plan.reemplazadas].map((s) => s.id), tarifas },
       );
       setEtapa({
         tipo: "listo",
-        resumen: `${n(plan.nuevas.length)} nuevas, ${n(plan.actualizadas.length)} actualizadas, ${n(plan.sinCambios)} sin cambios${plan.sobrantes.length ? `, ${n(plan.sobrantes.length)} eliminadas` : ""}${tarifas.length ? `, ${n(tarifas.length)} tarifas agregadas` : ""}${errores.length ? ` · ${n(errores.length)} filas con error no se importaron` : ""}.`,
+        resumen: `${n(plan.nuevas.length)} nuevas, ${n(plan.actualizadas.length)} actualizadas, ${n(plan.sinCambios)} sin cambios${plan.sobrantes.length ? `, ${n(plan.sobrantes.length)} eliminadas` : ""}${plan.reemplazadas.length ? `, ${n(plan.reemplazadas.length)} sugerencias reemplazadas` : ""}${tarifas.length ? `, ${n(tarifas.length)} tarifas agregadas` : ""}${errores.length ? ` · ${n(errores.length)} filas con error no se importaron` : ""}.`,
       });
       toast.success("Horas extras importadas");
     } catch (e) {
@@ -141,7 +141,7 @@ export function ImportarPlantillaHE() {
       { id: "sin", titulo: "Sin cambios", valor: plan.sinCambios, color: "text-zinc-600 bg-zinc-50 border-zinc-200" },
       { id: "errores", titulo: "Con errores", valor: errores.length, color: "text-red-700 bg-red-50 border-red-200" },
     ];
-    const cambios = plan.nuevas.length + plan.actualizadas.length + plan.sobrantes.length + tarifas.length;
+    const cambios = plan.nuevas.length + plan.actualizadas.length + plan.sobrantes.length + plan.reemplazadas.length + tarifas.length;
     return (
       <div className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border p-4">
@@ -174,7 +174,7 @@ export function ImportarPlantillaHE() {
           ))}
         </div>
 
-        {(tarifas.length > 0 || plan.sobrantes.length > 0) && (
+        {(tarifas.length > 0 || plan.sobrantes.length > 0 || plan.reemplazadas.length > 0) && (
           <Alert>
             <AlertTriangle aria-hidden />
             <AlertTitle>Además, al confirmar:</AlertTitle>
@@ -184,6 +184,12 @@ export function ImportarPlantillaHE() {
                   <li>
                     Se agregarán tarifas tomadas del valor hora de la plantilla para:{" "}
                     {tarifas.map((t) => `${t.nombre} ($ ${t.ordinaria.toLocaleString("es-CL")} ordinaria)`).join(", ")}.
+                  </li>
+                )}
+                {plan.reemplazadas.length > 0 && (
+                  <li>
+                    Lo anotado en la plantilla reemplazará {n(plan.reemplazadas.length)} sugerencias aprobadas de los mismos días:{" "}
+                    {plan.reemplazadas.map((r) => `${r.nombre} (${formatearFecha(r.fecha).slice(0, 5)})`).join(", ")}.
                   </li>
                 )}
                 {plan.sobrantes.length > 0 && (

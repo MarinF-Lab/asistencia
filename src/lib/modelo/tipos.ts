@@ -42,6 +42,11 @@ export interface Trabajador<T = unknown> {
   fechaBaja: FechaISO | null;
   /** Fecha de la marcación más reciente usada para actualizar supervisor/área/turno. */
   ultimaMarcacion: FechaISO;
+  /**
+   * Horario semanal editado por el administrador (7 posiciones, 0 = domingo; null = libre).
+   * Es independiente de `turno`, que viene del archivo. Ver lib/horas-extras/horario.ts.
+   */
+  horario?: ({ entrada: string; salida: string } | null)[] | null;
   actualizadoEn: T;
 }
 

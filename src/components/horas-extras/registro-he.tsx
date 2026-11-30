@@ -100,7 +100,7 @@ export function RegistroHE() {
   const visibles = useMemo(() => {
     const q = busqueda.trim().toUpperCase();
     return (datos ?? []).filter(
-      (h) => !q || `${h.nombre} ${h.faena} ${h.cultivo} ${h.cargo}`.toUpperCase().includes(q),
+      (h) => !q || `${h.nombre} ${h.area} ${h.faena} ${h.cultivo} ${h.cargo}`.toUpperCase().includes(q),
     );
   }, [datos, busqueda]);
 
@@ -158,7 +158,7 @@ export function RegistroHE() {
         </div>
         <div className="relative w-full sm:w-64">
           <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
-          <Input aria-label="Buscar" placeholder="Buscar trabajador, faena…" className="pl-8" value={busqueda} onChange={(e) => setBusqueda(e.target.value)} />
+          <Input aria-label="Buscar" placeholder="Buscar trabajador, fundo, faena…" className="pl-8" value={busqueda} onChange={(e) => setBusqueda(e.target.value)} />
         </div>
         {editable && (
           <Button className="sm:ml-auto" disabled={!cat} onClick={() => setForm({ editando: null, key: Date.now() })}>
@@ -217,7 +217,7 @@ export function RegistroHE() {
                 <div className="min-w-0 flex-1">
                   <p className="truncate font-medium">{h.nombre}</p>
                   <p className="text-xs text-muted-foreground">
-                    {[h.faena, h.cultivo, h.cargo].filter(Boolean).join(" · ") || "Sin faena"}
+                    {[h.area, h.faena || "Sin faena", h.cultivo, h.cargo].filter(Boolean).join(" · ")}
                     {(h.entrada || h.salida) && ` · ${hhmm(h.entrada)}–${hhmm(h.salida)}`}
                     {h.origen !== "manual" && ` · ${h.origen === "plantilla" ? "desde plantilla" : "sugerida"}`}
                   </p>
