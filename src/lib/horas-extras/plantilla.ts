@@ -41,6 +41,8 @@ export interface ErrorFilaHE {
   fila: number;
   nombre: string;
   ficha: string;
+  /** Día de la fila; null si la fecha no se pudo leer. */
+  fecha: FechaISO | null;
   motivo: string;
 }
 
@@ -107,9 +109,9 @@ export function interpretarBase(
     const numFila = i + 1;
     const ficha = limpiarTexto(r[1]);
     const nombreCorto = limpiarTexto(r[2]);
-    const err = (motivo: string) => errores.push({ fila: numFila, nombre: nombreCorto, ficha, motivo });
-
     const fecha = parsearFecha(r[0]);
+    const err = (motivo: string) => errores.push({ fila: numFila, nombre: nombreCorto, ficha, fecha, motivo });
+
     if (!fecha) {
       err(`Fecha inválida: "${limpiarTexto(r[0])}"`);
       continue;
@@ -215,19 +217,60 @@ export interface HEGuardada {
   salida: Hora | null;
 }
 
+/** Registro importado antes desde una plantilla que no viene en el archivo actual. */
+export interface Sobrante {
+  registro: HEGuardada;
+  /**
+   * Conservarlo podría pagar dos veces lo mismo, así que hay que decidir:
+   * - "mismoDia": ese trabajador ya tiene ese día en el archivo, con otra faena o cultivo.
+   * - "otraPersona": las mismas horas están en el archivo a nombre de alguien con nombre parecido.
+   */
+  posibleDoble: "mismoDia" | "otraPersona" | null;
+  /** El archivo trae una fila con error que podría ser la de este registro. */
+  conError: boolean;
+}
+
+/** ¿Los dos nombres comparten al menos dos palabras? (p. ej. "JUAN ZÁRATE X" y "JUAN ZÁRATE Y") */
+function nombresParecidos(a: string, b: string): boolean {
+  const deB = new Set(palabras(b));
+  return [...new Set(palabras(a))].filter((p) => deB.has(p)).length >= 2;
+}
+
 /**
  * Compara con lo guardado: nuevas, actualizadas (cambian horas/cargo/horario), sin cambios y
- * sobrantes: registros importados antes desde una plantilla, dentro del mismo período, que ya
- * no están en el archivo (p. ej. se corrigió a quién correspondían). Los registros ingresados
- * a mano nunca se tocan.
+ * sobrantes: registros importados antes desde una plantilla, dentro del mismo período, que no
+ * vienen en el archivo. Que no vengan no significa que estén mal (puede ser otra planilla o una
+ * fila con error), por lo que los sobrantes nunca se eliminan solos: decide la persona que
+ * importa. Los registros ingresados a mano nunca son sobrantes.
  *
  * Lo anotado manda: si un día de la plantilla tenía horas aprobadas desde una sugerencia, estas
  * quedan en `reemplazadas` (se quitan para no pagar dos veces el mismo día).
  */
-export function planPlantilla(filas: FilaHE[], guardadas: HEGuardada[]) {
+export function planPlantilla(
+  filas: FilaHE[],
+  guardadas: HEGuardada[],
+  errores: Pick<ErrorFilaHE, "nombre" | "fecha">[] = [],
+) {
   const enArchivo = new Set(filas.map(claveHE));
   const diasArchivo = new Set(filas.map(claveDia));
-  const sobrantes = guardadas.filter((g) => g.origen === "plantilla" && !enArchivo.has(claveHE(g)));
+  const sobrantes = guardadas
+    .filter((g) => g.origen === "plantilla" && !enArchivo.has(claveHE(g)))
+    .map<Sobrante>((g) => {
+      const enOtraPersona = () =>
+        filas.some(
+          (f) =>
+            f.rut !== g.rut &&
+            claveHE({ ...f, rut: g.rut }) === claveHE(g) &&
+            f.horas50 === g.horas50 &&
+            f.horas100 === g.horas100 &&
+            nombresParecidos(f.nombre, g.nombre ?? ""),
+        );
+      return {
+        registro: g,
+        posibleDoble: diasArchivo.has(claveDia(g)) ? "mismoDia" : enOtraPersona() ? "otraPersona" : null,
+        conError: errores.some((e) => (!e.fecha || e.fecha === g.fecha) && nombreCalza(e.nombre, g.nombre ?? "")),
+      };
+    });
   const reemplazadas = guardadas.filter((g) => g.origen === "sugerencia" && diasArchivo.has(claveDia(g)));
   const porClave = new Map(guardadas.filter((g) => g.origen !== "sugerencia").map((g) => [claveHE(g), g]));
   const nuevas: FilaHE[] = [];

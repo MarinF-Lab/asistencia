@@ -32,6 +32,11 @@ marcaciones no lo cambia. Solo se usa para sugerir horas extras en días **sin n
 las horas de la plantilla o registradas a mano siempre mandan y reemplazan a una sugerencia
 aprobada del mismo día (ID `sug_{rut}_{AAAA-MM-DD}` en `horasExtras`).
 
+Al importar una plantilla, los registros importados antes que no vienen en el archivo **se
+conservan**, salvo que quien importa elija eliminarlos. Si conservarlos podría pagar dos veces
+lo mismo, hay que decidir antes de confirmar. Los datos de lo eliminado quedan en `auditoria`
+(`horasExtras.eliminar`), para poder volver a anotarlo.
+
 ### `marcaciones/{rut}_{AAAA-MM-DD}[_n]`
 Una fila del archivo del control de acceso. **Clave única = RUT + fecha de entrada**, que
 es también el ID del documento: reimportar el mismo período no duplica nada. Si se elige

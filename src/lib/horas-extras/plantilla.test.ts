@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { leerTarifasPlantilla, montoHE } from "./modelo";
 import { leerHoja } from "./leer-hoja";
-import { interpretarBase, leerHoraFlexible, nombreCalza, planPlantilla } from "./plantilla";
+import { interpretarBase, leerHoraFlexible, nombreCalza, planPlantilla, type HEGuardada } from "./plantilla";
 
 const ENC = ["FECHA", "FICHA", "NOMBRE", "FAENA", "CULTIVO", "VALOR 50%", "VALOR 100%", "HOR 50%", "HOR 100%", "TOTAL HOR", "TOTAL 50%", "TOTAL 100%", "SUMA TOTAL", "ENTRADA", "SALIDA", "CARGO"];
 const fila = (fecha: unknown, ficha: unknown, nombre: string, h50: unknown, h100: unknown, extra: Partial<{ faena: string; cultivo: string; ent: unknown; sal: unknown; cargo: string }> = {}) =>
@@ -117,11 +117,50 @@ describe("planPlantilla", () => {
     expect(plan.nuevas.map((f) => f.fecha)).toEqual(["2026-11-04"]);
   });
 
-  it("elimina lo importado antes desde plantilla que ya no está en el archivo, nunca lo manual", () => {
+  describe("registros de plantilla que no vienen en el archivo", () => {
+    const g = (id: string, extra: Partial<HEGuardada> = {}): HEGuardada => ({
+      id, origen: "plantilla", rut: "18426111-1", nombre: "ANDRES FRANCISCO MUÑOZ LILLO", fecha: "2026-11-02",
+      faena: "VARIOS", cultivo: "AGRICOLA", horas50: 2, horas100: 0, cargo: "JORNAL", entrada: null, salida: null, ...extra,
+    });
+    const resumen = (p: ReturnType<typeof planPlantilla>) => p.sobrantes.map((s) => [s.registro.id, s.posibleDoble, s.conError]);
     const { filas } = interpretarBase([ENC, fila(46328, 49, "ANDRES MUÑOZ", 2, "")], { trabajadores, tarifas });
-    const g = (id: string, rut: string, origen: string) => ({ id, origen, rut, fecha: "2026-11-02", faena: "VARIOS", cultivo: "AGRICOLA", horas50: 2, horas100: 0, cargo: "JORNAL", entrada: null, salida: null });
-    const plan = planPlantilla(filas, [g("ok", "18426111-1", "plantilla"), g("mal", "11111111-1", "plantilla"), g("mano", "22222222-2", "manual")]);
-    expect(plan.sobrantes.map((s) => s.id)).toEqual(["mal"]);
+
+    it("los informa sin marcar un pago doble, y nunca incluye lo manual", () => {
+      const otro = { rut: "18286834-5", nombre: "BERNAVE ANDRÉS SEPÚLVEDA LASTRA" };
+      const plan = planPlantilla(filas, [g("ok"), g("otra-planilla", otro), g("mano", { ...otro, origen: "manual" })]);
+      expect(resumen(plan)).toEqual([["otra-planilla", null, false]]);
+    });
+
+    it("pide decidir si el archivo trae el mismo día con otra faena o cultivo", () => {
+      const plan = planPlantilla(filas, [g("faena", { faena: "COSECHA" }), g("cultivo", { cultivo: "CEREZOS" }), g("otro-dia", { fecha: "2026-11-03" })]);
+      expect(resumen(plan)).toEqual([["faena", "mismoDia", false], ["cultivo", "mismoDia", false], ["otro-dia", null, false]]);
+      expect(plan.nuevas).toHaveLength(1);
+    });
+
+    it("pide decidir si las mismas horas pasaron a otra persona de nombre parecido", () => {
+      const r = interpretarBase([ENC, fila(46328, 60, "JUAN PEREZ", 2, "")], {
+        trabajadores,
+        tarifas: [{ rut: "22222222-2", nombre: "JUAN PEREZ ROJAS", ficha: "60", ordinaria: 2558.48 }],
+      });
+      const soto = { rut: "11111111-1", nombre: "JUAN PEREZ SOTO" };
+      const plan = planPlantilla(r.filas, [g("antes", soto), g("otras-horas", { ...soto, horas50: 3 }), g("otro-nombre")]);
+      expect(resumen(plan)).toEqual([["antes", "otraPersona", false], ["otras-horas", null, false], ["otro-nombre", null, false]]);
+    });
+
+    it("avisa si su fila puede ser una de las que dan error", () => {
+      const conError = fila(46329, 49, "ANDRES MUÑOZ", 1, "");
+      conError[5] = 4390; // el valor hora ya no coincide con la tarifa
+      const r = interpretarBase([ENC, fila(46328, 49, "ANDRES MUÑOZ", 2, ""), fila(46331, 49, "ANDRES MUÑOZ", 2, ""), conError], { trabajadores, tarifas });
+      expect(r.errores.map((e) => e.fecha)).toEqual(["2026-11-03"]);
+      const plan = planPlantilla(r.filas, [g("con-error", { fecha: "2026-11-03" }), g("sin-error", { fecha: "2026-11-04" })], r.errores);
+      expect(resumen(plan)).toEqual([["con-error", null, true], ["sin-error", null, false]]);
+    });
+
+    it("una fila con la fecha ilegible puede ser cualquier día de esa persona", () => {
+      const r = interpretarBase([ENC, fila(46328, 49, "ANDRES MUÑOZ", 2, ""), fila("", 49, "ANDRES MUÑOZ", 1, "")], { trabajadores, tarifas });
+      expect(r.errores.map((e) => e.fecha)).toEqual([null]);
+      expect(resumen(planPlantilla(r.filas, [g("x", { fecha: "2026-11-03" })], r.errores))).toEqual([["x", null, true]]);
+    });
   });
 
   it("lo anotado reemplaza a la sugerencia del mismo día, aunque coincidan faena y cultivo", () => {

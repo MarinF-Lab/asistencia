@@ -129,9 +129,16 @@ export async function eliminarHoraExtra(usuario: UsuarioSesion, h: HoraExtraList
   await lote.commit();
 }
 
+/** Datos de un registro eliminado que se guardan en la auditoría, para poder volver a anotarlo. */
+export type EliminadaHE = Pick<
+  DatosHE,
+  "rut" | "fecha" | "horas50" | "horas100" | "faena" | "cultivo" | "cargo" | "entrada" | "salida"
+> & { id: string; nombre: string; origen: string };
+
 /**
- * Aplica una importación de la plantilla: crea las nuevas y actualiza las que cambiaron,
- * en lotes de hasta 500 operaciones; el registro de auditoría va en el último lote.
+ * Aplica una importación de la plantilla en lotes de hasta 500 operaciones. Se elimina al final:
+ * si la importación se corta antes, lo antiguo sigue guardado. Cada lote que elimina deja en la
+ * auditoría los datos de lo eliminado; el resumen de la importación va en el último lote.
  */
 export async function aplicarPlantilla(
   usuario: UsuarioSesion,
@@ -139,13 +146,13 @@ export async function aplicarPlantilla(
   actualizadas: { id: string; cambios: Partial<DatosHE> }[],
   detalle: string,
   alAvanzar?: (hechas: number, total: number) => void,
-  extra: { eliminar?: string[]; tarifas?: Tarifa[] } = {},
+  extra: { eliminar?: EliminadaHE[]; tarifas?: Tarifa[] } = {},
 ) {
   const base = db();
+  const eliminar = extra.eliminar ?? [];
   type Op = (l: ReturnType<typeof writeBatch>) => void;
   const ops: Op[] = [
     ...(extra.tarifas ?? []).map<Op>((t) => (l) => l.set(doc(base, COL.tarifas, t.rut), { ...t, actualizadoEn: serverTimestamp() })),
-    ...(extra.eliminar ?? []).map<Op>((id) => (l) => l.delete(doc(base, COL.horasExtras, id))),
     ...nuevas.map<Op>((r) => (l) =>
       l.set(doc(collection(base, COL.horasExtras)), {
         ...r,
@@ -159,16 +166,30 @@ export async function aplicarPlantilla(
     ...actualizadas.map<Op>((a) => (l) =>
       l.update(doc(base, COL.horasExtras, a.id), { ...a.cambios, actualizadoPor: usuario.uid, actualizadoEn: serverTimestamp() }),
     ),
+    ...eliminar.map<Op>((e) => (l) => l.delete(doc(base, COL.horasExtras, e.id))),
   ];
-  const porLote = MAX_OPS_LOTE - 1;
+  const primeraEliminada = ops.length - eliminar.length;
+  // Se reservan 2 operaciones por lote: el detalle de lo eliminado y el resumen.
+  const porLote = MAX_OPS_LOTE - 2;
   for (let i = 0; i < ops.length; i += porLote) {
     const lote = writeBatch(base);
     ops.slice(i, i + porLote).forEach((op) => op(lote));
+    const quitadas = eliminar.slice(Math.max(0, i - primeraEliminada), Math.max(0, i + porLote - primeraEliminada));
+    if (quitadas.length)
+      auditarEnLote(
+        lote,
+        usuario,
+        "horasExtras.eliminar",
+        `Al importar una plantilla eliminó ${quitadas.length} ${quitadas.length === 1 ? "registro" : "registros"} de horas extras: ${quitadas
+          .map((e) => `${e.nombre} ${formatearFecha(e.fecha)} (${total(e)} h)`)
+          .join(", ")}.`,
+        { eliminadas: quitadas },
+      );
     if (i + porLote >= ops.length)
       auditarEnLote(lote, usuario, "horasExtras.crear", detalle, {
         nuevas: nuevas.length,
         actualizadas: actualizadas.length,
-        eliminadas: extra.eliminar?.length ?? 0,
+        eliminadas: eliminar.length,
         tarifasNuevas: extra.tarifas?.length ?? 0,
         origen: "plantilla",
       });

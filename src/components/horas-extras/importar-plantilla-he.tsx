@@ -9,15 +9,16 @@ import { Progress } from "@/components/ui/progress";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useSesion } from "@/lib/auth/sesion";
 import { mensajeErrorCarga } from "@/lib/datos/periodo";
-import { interpretarBase, planPlantilla, type ErrorFilaHE, type FilaHE } from "@/lib/horas-extras/plantilla";
+import { interpretarBase, planPlantilla, type ErrorFilaHE, type FilaHE, type HEGuardada, type Sobrante } from "@/lib/horas-extras/plantilla";
 import type { Tarifa } from "@/lib/horas-extras/modelo";
-import { aplicarPlantilla, cargarHorasExtras, cargarTarifas } from "@/lib/horas-extras/servicio";
+import { aplicarPlantilla, cargarHorasExtras, cargarTarifas, type EliminadaHE } from "@/lib/horas-extras/servicio";
 import { cargarTrabajadoresBasicos } from "@/lib/justificaciones/servicio";
 import { diaCorto, formatearFecha } from "@/lib/modelo/fechas";
 import { cn } from "@/lib/utils";
 import { horasTxt } from "./registro-he";
 
 type Plan = ReturnType<typeof planPlantilla>;
+type Decision = "conservar" | "eliminar";
 type Etapa =
   | { tipo: "inicio" }
   | { tipo: "leyendo"; archivo: string }
@@ -48,11 +49,85 @@ function ListaFilas({ filas, vacio }: { filas: FilaHE[]; vacio: string }) {
   );
 }
 
+const aEliminada = (h: HEGuardada): EliminadaHE => ({
+  id: h.id,
+  origen: h.origen ?? "",
+  rut: h.rut,
+  nombre: h.nombre ?? h.rut,
+  fecha: h.fecha,
+  horas50: h.horas50,
+  horas100: h.horas100,
+  faena: h.faena,
+  cultivo: h.cultivo,
+  cargo: h.cargo,
+  entrada: h.entrada ?? null,
+  salida: h.salida ?? null,
+});
+
+/** Registros guardados que no vienen en el archivo, con la decisión de cada uno. */
+function ListaSobrantes({
+  sobrantes,
+  decisionDe,
+  alDecidir,
+}: {
+  sobrantes: Sobrante[];
+  decisionDe: (s: Sobrante) => Decision | undefined;
+  alDecidir: (id: string, d: Decision) => void;
+}) {
+  return (
+    <ul className="max-h-96 divide-y overflow-auto rounded-lg border text-sm">
+      {sobrantes.map((s) => {
+        const h = s.registro;
+        const decision = decisionDe(s);
+        const boton = (d: Decision, texto: string) => (
+          <Button
+            size="sm"
+            variant={decision !== d ? "outline" : d === "eliminar" ? "destructive" : "default"}
+            aria-pressed={decision === d}
+            aria-label={`${texto} las horas de ${h.nombre ?? h.rut} del ${formatearFecha(h.fecha)}`}
+            onClick={() => alDecidir(h.id, d)}
+          >
+            {texto}
+          </Button>
+        );
+        return (
+          <li key={h.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2">
+            <div className="min-w-0 flex-1 basis-64">
+              <p>
+                <span className="font-medium">{h.nombre ?? h.rut}</span>{" "}
+                <span className="tabular-nums text-muted-foreground">
+                  {diaCorto(h.fecha)} {formatearFecha(h.fecha).slice(0, 5)}
+                </span>
+              </p>
+              <p className="text-muted-foreground">{[h.faena, h.cultivo, horasFila(h)].filter(Boolean).join(" · ")}</p>
+              {s.posibleDoble === "mismoDia" && (
+                <p className="text-amber-700">El archivo trae ese mismo día con otra faena o cultivo. Si es una corrección, conservar ambos lo pagaría dos veces.</p>
+              )}
+              {s.posibleDoble === "otraPersona" && (
+                <p className="text-amber-700">El archivo trae las mismas horas para otra persona con nombre parecido. Si es una corrección, conservar ambos lo pagaría dos veces.</p>
+              )}
+              {s.conError && <p className="text-amber-700">Puede ser una de las filas con error. Revísala antes de eliminar.</p>}
+            </div>
+            <div className="flex gap-2">
+              {boton("conservar", "Conservar")}
+              {boton("eliminar", "Eliminar")}
+            </div>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
 export function ImportarPlantillaHE() {
   const { usuario } = useSesion();
   const [etapa, setEtapa] = useState<Etapa>({ tipo: "inicio" });
   const [error, setError] = useState<string | null>(null);
   const [pestana, setPestana] = useState("nuevas");
+  const [decisiones, setDecisiones] = useState<Record<string, Decision>>({});
+
+  // Nada se elimina sin elegirlo. Si conservar podría pagar dos veces, no hay opción por defecto.
+  const decisionDe = (s: Sobrante): Decision | undefined => decisiones[s.registro.id] ?? (s.posibleDoble ? undefined : "conservar");
 
   async function procesar(archivo: File) {
     if (!usuario) return;
@@ -66,7 +141,8 @@ export function ImportarPlantillaHE() {
       const r = interpretarBase(celdas, { trabajadores, tarifas: [...tarifas.values()] });
       if (!r.filas.length || !r.desde || !r.hasta) throw new Error(r.errores.length ? `Ninguna fila se pudo leer (${r.errores.length} con errores).` : "La hoja BASE no tiene registros.");
       const guardadas = await cargarHorasExtras(usuario, r.desde, r.hasta);
-      const plan = planPlantilla(r.filas, guardadas);
+      const plan = planPlantilla(r.filas, guardadas, r.errores);
+      setDecisiones({});
       setPestana(plan.nuevas.length ? "nuevas" : plan.actualizadas.length ? "actualizadas" : "errores");
       setEtapa({ tipo: "revision", archivo: archivo.name, plan, errores: r.errores, desde: r.desde, hasta: r.hasta, tarifas: r.tarifasPropuestas });
     } catch (e) {
@@ -79,7 +155,16 @@ export function ImportarPlantillaHE() {
   async function confirmar() {
     if (etapa.tipo !== "revision" || !usuario) return;
     const { plan, archivo, desde, hasta, errores, tarifas } = etapa;
-    const total = plan.nuevas.length + plan.actualizadas.length + plan.sobrantes.length + plan.reemplazadas.length + tarifas.length;
+    if (plan.sobrantes.some((s) => !decisionDe(s))) return;
+    const eliminadas = plan.sobrantes.filter((s) => decisionDe(s) === "eliminar").map((s) => s.registro);
+    const conservadas = plan.sobrantes.length - eliminadas.length;
+    if (eliminadas.length) {
+      const lista = eliminadas.slice(0, 10).map((h) => `• ${h.nombre ?? h.rut}, ${formatearFecha(h.fecha)}, ${horasTxt(h.horas50 + h.horas100)} h`);
+      if (eliminadas.length > 10) lista.push(`… y ${n(eliminadas.length - 10)} más`);
+      const texto = `¿Eliminar ${eliminadas.length === 1 ? "este registro" : `estos ${n(eliminadas.length)} registros`} de horas extras al importar? No se puede deshacer.`;
+      if (!window.confirm(`${texto}\n\n${lista.join("\n")}`)) return;
+    }
+    const total = plan.nuevas.length + plan.actualizadas.length + eliminadas.length + plan.reemplazadas.length + tarifas.length;
     setEtapa({ tipo: "guardando", hechas: 0, total });
     try {
       await aplicarPlantilla(
@@ -89,13 +174,13 @@ export function ImportarPlantillaHE() {
           id: a.id,
           cambios: { horas50: a.fila.horas50, horas100: a.fila.horas100, cargo: a.fila.cargo, entrada: a.fila.entrada, salida: a.fila.salida },
         })),
-        `Importó horas extras de ${archivo} (${formatearFecha(desde)} al ${formatearFecha(hasta)}): ${plan.nuevas.length} nuevas, ${plan.actualizadas.length} actualizadas, ${plan.sinCambios} sin cambios${plan.sobrantes.length ? `, ${plan.sobrantes.length} eliminadas (ya no estaban en la plantilla)` : ""}${plan.reemplazadas.length ? `, ${plan.reemplazadas.length} sugerencias reemplazadas por lo anotado` : ""}${tarifas.length ? `, ${tarifas.length} tarifas nuevas` : ""}${errores.length ? `, ${errores.length} filas con error` : ""}.`,
+        `Importó horas extras de ${archivo} (${formatearFecha(desde)} al ${formatearFecha(hasta)}): ${plan.nuevas.length} nuevas, ${plan.actualizadas.length} actualizadas, ${plan.sinCambios} sin cambios${eliminadas.length ? `, ${eliminadas.length} eliminadas (no venían en la plantilla)` : ""}${conservadas ? `, ${conservadas} conservadas aunque no venían` : ""}${plan.reemplazadas.length ? `, ${plan.reemplazadas.length} sugerencias reemplazadas por lo anotado` : ""}${tarifas.length ? `, ${tarifas.length} tarifas nuevas` : ""}${errores.length ? `, ${errores.length} filas con error` : ""}.`,
         (hechas, t) => setEtapa({ tipo: "guardando", hechas, total: t }),
-        { eliminar: [...plan.sobrantes, ...plan.reemplazadas].map((s) => s.id), tarifas },
+        { eliminar: [...eliminadas, ...plan.reemplazadas].map(aEliminada), tarifas },
       );
       setEtapa({
         tipo: "listo",
-        resumen: `${n(plan.nuevas.length)} nuevas, ${n(plan.actualizadas.length)} actualizadas, ${n(plan.sinCambios)} sin cambios${plan.sobrantes.length ? `, ${n(plan.sobrantes.length)} eliminadas` : ""}${plan.reemplazadas.length ? `, ${n(plan.reemplazadas.length)} sugerencias reemplazadas` : ""}${tarifas.length ? `, ${n(tarifas.length)} tarifas agregadas` : ""}${errores.length ? ` · ${n(errores.length)} filas con error no se importaron` : ""}.`,
+        resumen: `${n(plan.nuevas.length)} nuevas, ${n(plan.actualizadas.length)} actualizadas, ${n(plan.sinCambios)} sin cambios${eliminadas.length ? `, ${n(eliminadas.length)} eliminadas` : ""}${conservadas ? `, ${n(conservadas)} conservadas aunque no venían` : ""}${plan.reemplazadas.length ? `, ${n(plan.reemplazadas.length)} sugerencias reemplazadas` : ""}${tarifas.length ? `, ${n(tarifas.length)} tarifas agregadas` : ""}${errores.length ? ` · ${n(errores.length)} filas con error no se importaron` : ""}.`,
       });
       toast.success("Horas extras importadas");
     } catch (e) {
@@ -141,7 +226,11 @@ export function ImportarPlantillaHE() {
       { id: "sin", titulo: "Sin cambios", valor: plan.sinCambios, color: "text-zinc-600 bg-zinc-50 border-zinc-200" },
       { id: "errores", titulo: "Con errores", valor: errores.length, color: "text-red-700 bg-red-50 border-red-200" },
     ];
-    const cambios = plan.nuevas.length + plan.actualizadas.length + plan.sobrantes.length + plan.reemplazadas.length + tarifas.length;
+    const porEliminar = plan.sobrantes.filter((s) => decisionDe(s) === "eliminar").length;
+    const sinDecidir = plan.sobrantes.filter((s) => !decisionDe(s)).length;
+    // Primero los que necesitan una decisión.
+    const sobrantes = [...plan.sobrantes].sort((a, b) => Number(!a.posibleDoble) - Number(!b.posibleDoble));
+    const cambios = plan.nuevas.length + plan.actualizadas.length + porEliminar + plan.reemplazadas.length + tarifas.length;
     return (
       <div className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border p-4">
@@ -174,7 +263,24 @@ export function ImportarPlantillaHE() {
           ))}
         </div>
 
-        {(tarifas.length > 0 || plan.sobrantes.length > 0 || plan.reemplazadas.length > 0) && (
+        {sobrantes.length > 0 && (
+          <section className="space-y-2 rounded-xl border border-amber-300 p-4">
+            <h3 className="font-medium">
+              {sobrantes.length === 1 ? "1 registro guardado no viene" : `${n(sobrantes.length)} registros guardados no vienen`} en este archivo
+            </h3>
+            <p className="text-sm text-muted-foreground">
+              Se importaron antes desde una plantilla. Solo se eliminan los que marques con Eliminar; el resto se conserva. Si
+              alguno podría pagarse dos veces, elige qué hacer antes de confirmar.
+            </p>
+            <ListaSobrantes
+              sobrantes={sobrantes}
+              decisionDe={decisionDe}
+              alDecidir={(id, d) => setDecisiones((prev) => ({ ...prev, [id]: d }))}
+            />
+          </section>
+        )}
+
+        {(tarifas.length > 0 || plan.reemplazadas.length > 0) && (
           <Alert>
             <AlertTriangle aria-hidden />
             <AlertTitle>Además, al confirmar:</AlertTitle>
@@ -190,12 +296,6 @@ export function ImportarPlantillaHE() {
                   <li>
                     Lo anotado en la plantilla reemplazará {n(plan.reemplazadas.length)} sugerencias aprobadas de los mismos días:{" "}
                     {plan.reemplazadas.map((r) => `${r.nombre} (${formatearFecha(r.fecha).slice(0, 5)})`).join(", ")}.
-                  </li>
-                )}
-                {plan.sobrantes.length > 0 && (
-                  <li>
-                    Se eliminarán {n(plan.sobrantes.length)} registros importados antes desde una plantilla que ya no corresponden
-                    (por ejemplo, porque estaban asignados a otra persona). Los registros ingresados a mano no se tocan.
                   </li>
                 )}
               </ul>
@@ -250,8 +350,8 @@ export function ImportarPlantillaHE() {
           <Button variant="outline" onClick={() => setEtapa({ tipo: "inicio" })}>
             Cancelar
           </Button>
-          <Button className="flex-1 sm:flex-none" onClick={confirmar} disabled={cambios === 0}>
-            Confirmar ({n(cambios)} cambios)
+          <Button className="flex-1 sm:flex-none" onClick={confirmar} disabled={cambios === 0 || sinDecidir > 0}>
+            {sinDecidir > 0 ? `Falta decidir ${n(sinDecidir)}` : `Confirmar (${n(cambios)} cambios)`}
           </Button>
         </div>
       </div>
