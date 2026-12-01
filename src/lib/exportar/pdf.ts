@@ -1,7 +1,7 @@
 /** Exportación a PDF con jsPDF + jspdf-autotable (se carga solo al exportar). */
 import { ESTADOS_TOTALES } from "@/lib/estados/estados";
 import type { Estado } from "@/lib/modelo/tipos";
-import { textoCelda, type TablaExportable } from "./tablas";
+import { textoCelda, type ModoPdf, type TablaExportable } from "./tablas";
 
 /** Colores por estado (RGB) y código corto para la matriz de Control. */
 const COLOR: Record<Estado, { fondo: [number, number, number]; texto: [number, number, number]; codigo: string }> = {
@@ -27,7 +27,7 @@ const ANCHO_FIJA: Record<string, number> = { RUT: 24, Nombre: 64, Área: 30, Sup
 const MARGEN = 7;
 const FORMATOS: { nombre: "a4" | "legal"; ancho: number }[] = [
   { nombre: "a4", ancho: 297 },
-  { nombre: "legal", ancho: 356 },
+  { nombre: "legal", ancho: 355.6 },
 ];
 
 interface Disposicion {
@@ -57,8 +57,41 @@ export function disponerMatriz(encabezado: string[], columnasFijas: number): Dis
   return { formato: "legal", letra: 6, anchos: [] };
 }
 
+/** Ancho (mm) de las columnas fijas de la matriz de horas con letra de 9 pt. */
+const ANCHO_FIJA_DIAS: Record<string, number> = { Ficha: 13, Trabajador: 62 };
+/** Hasta cuánto crece la columna del nombre (9 pt) si sobra espacio, para que quepa completo. */
+const ANCHO_MAX_NOMBRE = 82;
+/** Columnas finales de la matriz de horas: 50%, 100% y Total. */
+const FINALES_DIAS = 3;
+
+/**
+ * Igual que disponerMatriz, para las horas por día. Las columnas de días dejan espacio para un
+ * total como "150,5" en negrita. Si no cabe ni con 7 pt, `cabe` es false y se divide en páginas.
+ */
+export function disponerDias(encabezado: string[], columnasFijas: number): Disposicion & { cabe: boolean } {
+  const nDias = encabezado.length - columnasFijas - FINALES_DIAS;
+  const anchosCon = (letra: number) => [
+    ...encabezado.slice(0, columnasFijas).map((h) => ((ANCHO_FIJA_DIAS[h] ?? 30) * letra) / 9),
+    ...Array<number>(nDias).fill(letra * 1.03),
+    ...Array<number>(FINALES_DIAS).fill(letra * 1.2),
+  ];
+  for (let letra = 9; letra >= 7; letra -= 0.5) {
+    const anchos = anchosCon(letra);
+    const total = anchos.reduce((a, b) => a + b, 0);
+    for (const f of FORMATOS) {
+      // 0,1 mm de holgura: los decimales no deben pasarse del margen.
+      const libre = f.ancho - 2 * MARGEN - total - 0.1;
+      if (libre < 0) continue;
+      const nombre = columnasFijas - 1;
+      anchos[nombre] = Math.max(anchos[nombre], Math.min((ANCHO_MAX_NOMBRE * letra) / 9, anchos[nombre] + libre));
+      return { formato: f.nombre, letra, anchos, cabe: true };
+    }
+  }
+  return { formato: "legal", letra: 8, anchos: anchosCon(8), cabe: false };
+}
+
 /** Descarga el PDF en el navegador. */
-export async function descargarPdf(t: TablaExportable, modo: "matriz" | "lista") {
+export async function descargarPdf(t: TablaExportable, modo: ModoPdf) {
   const blob = new Blob([await generarPdf(t, modo)], { type: "application/pdf" });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
@@ -69,11 +102,12 @@ export async function descargarPdf(t: TablaExportable, modo: "matriz" | "lista")
 }
 
 /** Genera el PDF y lo devuelve como ArrayBuffer (útil para pruebas). */
-export async function generarPdf(t: TablaExportable, modo: "matriz" | "lista"): Promise<ArrayBuffer> {
+export async function generarPdf(t: TablaExportable, modo: ModoPdf): Promise<ArrayBuffer> {
   const [{ jsPDF }, { autoTable }] = await Promise.all([import("jspdf"), import("jspdf-autotable")]);
   const matriz = modo === "matriz";
   const fijas = t.columnasFijas ?? 4;
-  const disp = matriz ? disponerMatriz(t.encabezado, fijas) : null;
+  const dias = modo === "dias" ? disponerDias(t.encabezado, fijas) : null;
+  const disp = dias ?? (matriz ? disponerMatriz(t.encabezado, fijas) : null);
   const letra = disp?.letra ?? 8.5;
 
   const doc = new jsPDF({ orientation: "landscape", unit: "mm", format: disp?.formato ?? "a4" });
@@ -98,27 +132,40 @@ export async function generarPdf(t: TablaExportable, modo: "matriz" | "lista"): 
   const enc1 = matriz ? t.encabezado.map((h) => CODIGO_TOTAL[h] ?? h) : t.encabezado;
   const head = t.encabezado2 ? [enc1, t.encabezado2] : [enc1];
   const subtotales = new Set(t.subtotales ?? []);
+  const numericas = new Set(t.numericas ?? []);
+  const columnas = disp
+    ? disp.anchos.map((w, i) => [i, { cellWidth: w }])
+    : Object.entries(t.anchosPdf ?? { 0: 55, 6: 55 }).map(([i, w]) => [i, { cellWidth: w }]);
 
   autoTable(doc, {
     head,
     body: cuerpo,
     startY: inicio,
     margin: { left: MARGEN, right: MARGEN, bottom: 12 },
+    // Las columnas tienen ancho fijo: la tabla ocupa justo lo que suman, aunque sobre espacio.
+    ...(dias?.cabe ? { tableWidth: dias.anchos.reduce((a, b) => a + b, 0) } : {}),
+    // Si hay demasiados días para una página, siguen en otra repitiendo ficha y nombre.
+    ...(dias && !dias.cabe ? { horizontalPageBreak: true, horizontalPageBreakRepeat: Array.from({ length: fijas }, (_, i) => i) } : {}),
     theme: "grid",
     styles: {
       fontSize: letra,
-      cellPadding: matriz ? Math.max(0.6, letra * 0.11) : 1.3,
+      cellPadding: dias ? { horizontal: letra * 0.06, vertical: letra * 0.11 } : matriz ? Math.max(0.6, letra * 0.11) : 1.3,
       overflow: "ellipsize",
       lineColor: 215,
       lineWidth: 0.1,
       valign: "middle",
     },
-    headStyles: { fillColor: [244, 244, 245], textColor: 30, fontStyle: "bold", halign: "center" },
-    columnStyles: matriz
-      ? Object.fromEntries((disp?.anchos ?? []).map((w, i) => [i, { cellWidth: w }]))
-      : { 0: { cellWidth: 55 }, 6: { cellWidth: 55 } },
+    headStyles: { fillColor: [244, 244, 245], textColor: 30, fontStyle: "bold", halign: "center", ...(dias ? { fontSize: letra * 0.85 } : {}) },
+    columnStyles: Object.fromEntries(columnas),
     didParseCell: (d) => {
-      if (d.section === "head" && matriz && d.column.index < fijas) d.cell.styles.halign = "left";
+      if (d.section === "head" && (matriz || numericas.size > 0) && d.column.index < fijas) d.cell.styles.halign = "left";
+      // En los reportes de horas, un nombre largo pasa a otra línea: cortado podría confundirse con otro.
+      if (numericas.size > 0 && d.column.index < fijas) d.cell.styles.overflow = "linebreak";
+      if (numericas.has(d.column.index)) {
+        d.cell.styles.halign = "right";
+        // Un número nunca se abrevia con puntos suspensivos.
+        d.cell.styles.overflow = "visible";
+      }
       if (d.section !== "body") return;
       const e = t.estados?.[d.row.index]?.[d.column.index];
       if (e) {

@@ -8,13 +8,13 @@ import { Button } from "@/components/ui/button";
 import { useSesion, type UsuarioSesion } from "@/lib/auth/sesion";
 import { db } from "@/lib/firebase/cliente";
 import { COL } from "@/lib/modelo/colecciones";
-import type { TablaExportable } from "@/lib/exportar/tablas";
+import type { ModoPdf, TablaExportable } from "@/lib/exportar/tablas";
 
 /** Genera y descarga el archivo, y deja registro en la auditoría. */
 export async function exportarArchivo(
   tipo: "excel" | "pdf",
   tabla: TablaExportable,
-  modoPdf: "matriz" | "lista",
+  modoPdf: ModoPdf,
   usuario: UsuarioSesion | null,
 ) {
   if (tipo === "excel") {
@@ -45,7 +45,7 @@ export function BotonesExportar({
   alPdf,
 }: {
   armar: () => TablaExportable;
-  modoPdf: "matriz" | "lista";
+  modoPdf: ModoPdf;
   deshabilitado?: boolean;
   alPdf?: () => void;
 }) {

@@ -12,10 +12,23 @@ import type { Estado, FechaISO } from "@/lib/modelo/tipos";
 export interface CeldaHoras {
   minutos: number;
 }
-export type Celda = string | number | CeldaHoras | null;
-export const esHoras = (c: Celda): c is CeldaHoras => typeof c === "object" && c !== null;
-export const textoCelda = (c: Celda): string =>
-  c === null ? "" : esHoras(c) ? formatearHoras(c.minutos) : String(c);
+/** Monto en pesos (en Excel queda como número con formato de moneda). */
+export interface CeldaPesos {
+  pesos: number;
+}
+export type Celda = string | number | CeldaHoras | CeldaPesos | null;
+export const esHoras = (c: Celda): c is CeldaHoras => typeof c === "object" && c !== null && "minutos" in c;
+export const esPesos = (c: Celda): c is CeldaPesos => typeof c === "object" && c !== null && "pesos" in c;
+export const textoCelda = (c: Celda): string => {
+  if (c === null) return "";
+  if (esHoras(c)) return formatearHoras(c.minutos);
+  if (esPesos(c)) return `$ ${Math.round(c.pesos).toLocaleString("es-CL")}`;
+  // Coma decimal y sin separador de miles: 10,5 (horas), 1142 (ficha).
+  return typeof c === "number" ? c.toLocaleString("es-CL", { maximumFractionDigits: 2, useGrouping: false }) : c;
+};
+
+/** Cómo se dibuja el PDF: matriz de estados (Control), lista, o matriz de horas por día. */
+export type ModoPdf = "matriz" | "lista" | "dias";
 
 export interface TablaExportable {
   titulo: string;
@@ -30,6 +43,12 @@ export interface TablaExportable {
   subtotales?: number[];
   /** Cantidad de columnas fijas a la izquierda (RUT, Nombre…) antes de los días, en Control. */
   columnasFijas?: number;
+  /** Índices de columnas con números (se alinean a la derecha). */
+  numericas?: number[];
+  /** Ancho en mm de algunas columnas en el PDF de lista (por índice). */
+  anchosPdf?: Record<number, number>;
+  /** Nombre de la hoja en Excel (por defecto, Control o Consulta). */
+  nombreHoja?: string;
   nombreArchivo: string;
 }
 
