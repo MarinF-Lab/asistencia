@@ -10,7 +10,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useSesion } from "@/lib/auth/sesion";
 import { mensajeErrorCarga } from "@/lib/datos/periodo";
 import { interpretarBase, planPlantilla, type ErrorFilaHE, type FilaHE, type HEGuardada, type Sobrante } from "@/lib/horas-extras/plantilla";
-import type { Tarifa } from "@/lib/horas-extras/modelo";
+import { leerTarifasPlantilla, planTarifas, type CambioFicha, type Tarifa } from "@/lib/horas-extras/modelo";
 import { aplicarPlantilla, cargarHorasExtras, cargarTarifas, type EliminadaHE } from "@/lib/horas-extras/servicio";
 import { cargarTrabajadoresBasicos } from "@/lib/justificaciones/servicio";
 import { diaCorto, formatearFecha } from "@/lib/modelo/fechas";
@@ -22,7 +22,7 @@ type Decision = "conservar" | "eliminar";
 type Etapa =
   | { tipo: "inicio" }
   | { tipo: "leyendo"; archivo: string }
-  | { tipo: "revision"; archivo: string; plan: Plan; errores: ErrorFilaHE[]; desde: string; hasta: string; tarifas: Tarifa[] }
+  | { tipo: "revision"; archivo: string; plan: Plan; errores: ErrorFilaHE[]; desde: string; hasta: string; tarifas: Tarifa[]; fichas: CambioFicha[]; avisos: string[] }
   | { tipo: "guardando"; hechas: number; total: number }
   | { tipo: "listo"; resumen: string };
 
@@ -119,6 +119,34 @@ function ListaSobrantes({
   );
 }
 
+const valores = (t: Tarifa) => `50%: ${pesos(t.valor50)}, 100%: ${pesos(t.valor100)}`;
+
+/** Compara la hoja VALOR HORA del archivo con las tarifas guardadas. Si no se puede leer, no cambia nada. */
+function revisarTarifas(hoja: unknown[][] | null, trabajadores: { rut: string; nombre: string }[], guardadas: Map<string, Tarifa>) {
+  const avisos: string[] = [];
+  let archivo: Tarifa[] = [];
+  if (!hoja) avisos.push("El archivo no trae la hoja VALOR HORA, así que las fichas no se actualizarán.");
+  else
+    try {
+      archivo = leerTarifasPlantilla(hoja, trabajadores).tarifas;
+    } catch (e) {
+      console.error(e);
+      avisos.push("No se pudo leer la hoja VALOR HORA, así que las fichas no se actualizarán.");
+    }
+  const plan = planTarifas(archivo, guardadas);
+  if (plan.dudosas.length)
+    avisos.push(
+      `No se actualizará la ficha de ${plan.dudosas.map((t) => t.nombre).join(", ")}: en VALOR HORA hay fichas distintas para la misma persona o una ficha repetida en varias.`,
+    );
+  if (plan.valoresDistintos.length)
+    avisos.push(
+      `VALOR HORA trae otro valor para ${plan.valoresDistintos
+        .map((v) => `${v.guardada.nombre} (guardado ${valores(v.guardada)}; archivo ${valores(v.archivo)})`)
+        .join(", ")}. Los valores no se cambian aquí, porque también cambiarían los montos de meses anteriores. Si corresponde, impórtalos en Trabajadores → Tarifas.`,
+    );
+  return { ...plan, avisos };
+}
+
 export function ImportarPlantillaHE() {
   const { usuario } = useSesion();
   const [etapa, setEtapa] = useState<Etapa>({ tipo: "inicio" });
@@ -134,17 +162,19 @@ export function ImportarPlantillaHE() {
     setError(null);
     setEtapa({ tipo: "leyendo", archivo: archivo.name });
     try {
-      const { leerHoja } = await import("@/lib/horas-extras/leer-hoja");
-      const celdas = leerHoja(await archivo.arrayBuffer(), "BASE");
+      const { leerHojas } = await import("@/lib/horas-extras/leer-hoja");
+      const [celdas, hojaValores] = leerHojas(await archivo.arrayBuffer(), ["BASE", "VALOR HORA"]);
       if (!celdas) throw new Error("El archivo no tiene una hoja llamada BASE.");
       const [trabajadores, tarifas] = await Promise.all([cargarTrabajadoresBasicos(usuario), cargarTarifas()]);
-      const r = interpretarBase(celdas, { trabajadores, tarifas: [...tarifas.values()] });
+      const t = revisarTarifas(hojaValores, trabajadores, tarifas);
+      // Las personas se reconocen con las fichas nuevas, que se guardan junto con las horas.
+      const r = interpretarBase(celdas, { trabajadores, tarifas: [...t.vigentes.values()] });
       if (!r.filas.length || !r.desde || !r.hasta) throw new Error(r.errores.length ? `Ninguna fila se pudo leer (${r.errores.length} con errores).` : "La hoja BASE no tiene registros.");
       const guardadas = await cargarHorasExtras(usuario, r.desde, r.hasta);
       const plan = planPlantilla(r.filas, guardadas, r.errores);
       setDecisiones({});
       setPestana(plan.nuevas.length ? "nuevas" : plan.actualizadas.length ? "actualizadas" : "errores");
-      setEtapa({ tipo: "revision", archivo: archivo.name, plan, errores: r.errores, desde: r.desde, hasta: r.hasta, tarifas: r.tarifasPropuestas });
+      setEtapa({ tipo: "revision", archivo: archivo.name, plan, errores: r.errores, desde: r.desde, hasta: r.hasta, tarifas: [...t.nuevas, ...r.tarifasPropuestas], fichas: t.fichas, avisos: t.avisos });
     } catch (e) {
       console.error(e);
       setEtapa({ tipo: "inicio" });
@@ -154,7 +184,7 @@ export function ImportarPlantillaHE() {
 
   async function confirmar() {
     if (etapa.tipo !== "revision" || !usuario) return;
-    const { plan, archivo, desde, hasta, errores, tarifas } = etapa;
+    const { plan, archivo, desde, hasta, errores, tarifas, fichas } = etapa;
     if (plan.sobrantes.some((s) => !decisionDe(s))) return;
     const eliminadas = plan.sobrantes.filter((s) => decisionDe(s) === "eliminar").map((s) => s.registro);
     const conservadas = plan.sobrantes.length - eliminadas.length;
@@ -164,7 +194,7 @@ export function ImportarPlantillaHE() {
       const texto = `¿Eliminar ${eliminadas.length === 1 ? "este registro" : `estos ${n(eliminadas.length)} registros`} de horas extras al importar? No se puede deshacer.`;
       if (!window.confirm(`${texto}\n\n${lista.join("\n")}`)) return;
     }
-    const total = plan.nuevas.length + plan.actualizadas.length + eliminadas.length + plan.reemplazadas.length + tarifas.length;
+    const total = plan.nuevas.length + plan.actualizadas.length + eliminadas.length + plan.reemplazadas.length + tarifas.length + fichas.length;
     setEtapa({ tipo: "guardando", hechas: 0, total });
     try {
       await aplicarPlantilla(
@@ -174,13 +204,13 @@ export function ImportarPlantillaHE() {
           id: a.id,
           cambios: { horas50: a.fila.horas50, horas100: a.fila.horas100, cargo: a.fila.cargo, entrada: a.fila.entrada, salida: a.fila.salida },
         })),
-        `Importó horas extras de ${archivo} (${formatearFecha(desde)} al ${formatearFecha(hasta)}): ${plan.nuevas.length} nuevas, ${plan.actualizadas.length} actualizadas, ${plan.sinCambios} sin cambios${eliminadas.length ? `, ${eliminadas.length} eliminadas (no venían en la plantilla)` : ""}${conservadas ? `, ${conservadas} conservadas aunque no venían` : ""}${plan.reemplazadas.length ? `, ${plan.reemplazadas.length} sugerencias reemplazadas por lo anotado` : ""}${tarifas.length ? `, ${tarifas.length} tarifas nuevas` : ""}${errores.length ? `, ${errores.length} filas con error` : ""}.`,
+        `Importó horas extras de ${archivo} (${formatearFecha(desde)} al ${formatearFecha(hasta)}): ${plan.nuevas.length} nuevas, ${plan.actualizadas.length} actualizadas, ${plan.sinCambios} sin cambios${eliminadas.length ? `, ${eliminadas.length} eliminadas (no venían en la plantilla)` : ""}${conservadas ? `, ${conservadas} conservadas aunque no venían` : ""}${plan.reemplazadas.length ? `, ${plan.reemplazadas.length} sugerencias reemplazadas por lo anotado` : ""}${tarifas.length ? `, ${tarifas.length} tarifas nuevas` : ""}${fichas.length ? `, ${fichas.length} fichas actualizadas` : ""}${errores.length ? `, ${errores.length} filas con error` : ""}.`,
         (hechas, t) => setEtapa({ tipo: "guardando", hechas, total: t }),
-        { eliminar: [...eliminadas, ...plan.reemplazadas].map(aEliminada), tarifas },
+        { eliminar: [...eliminadas, ...plan.reemplazadas].map(aEliminada), tarifas, fichas },
       );
       setEtapa({
         tipo: "listo",
-        resumen: `${n(plan.nuevas.length)} nuevas, ${n(plan.actualizadas.length)} actualizadas, ${n(plan.sinCambios)} sin cambios${eliminadas.length ? `, ${n(eliminadas.length)} eliminadas` : ""}${conservadas ? `, ${n(conservadas)} conservadas aunque no venían` : ""}${plan.reemplazadas.length ? `, ${n(plan.reemplazadas.length)} sugerencias reemplazadas` : ""}${tarifas.length ? `, ${n(tarifas.length)} tarifas agregadas` : ""}${errores.length ? ` · ${n(errores.length)} filas con error no se importaron` : ""}.`,
+        resumen: `${n(plan.nuevas.length)} nuevas, ${n(plan.actualizadas.length)} actualizadas, ${n(plan.sinCambios)} sin cambios${eliminadas.length ? `, ${n(eliminadas.length)} eliminadas` : ""}${conservadas ? `, ${n(conservadas)} conservadas aunque no venían` : ""}${plan.reemplazadas.length ? `, ${n(plan.reemplazadas.length)} sugerencias reemplazadas` : ""}${tarifas.length ? `, ${n(tarifas.length)} tarifas agregadas` : ""}${fichas.length ? `, ${n(fichas.length)} fichas actualizadas` : ""}${errores.length ? ` · ${n(errores.length)} filas con error no se importaron` : ""}.`,
       });
       toast.success("Horas extras importadas");
     } catch (e) {
@@ -218,7 +248,7 @@ export function ImportarPlantillaHE() {
     );
 
   if (etapa.tipo === "revision") {
-    const { plan, errores, archivo, desde, hasta, tarifas } = etapa;
+    const { plan, errores, archivo, desde, hasta, tarifas, fichas, avisos } = etapa;
     const horas = (fs: FilaHE[]) => fs.reduce((s, f) => s + f.horas50 + f.horas100, 0);
     const tarjetas = [
       { id: "nuevas", titulo: "Nuevas", valor: plan.nuevas.length, color: "text-emerald-700 bg-emerald-50 border-emerald-200" },
@@ -230,7 +260,7 @@ export function ImportarPlantillaHE() {
     const sinDecidir = plan.sobrantes.filter((s) => !decisionDe(s)).length;
     // Primero los que necesitan una decisión.
     const sobrantes = [...plan.sobrantes].sort((a, b) => Number(!a.posibleDoble) - Number(!b.posibleDoble));
-    const cambios = plan.nuevas.length + plan.actualizadas.length + porEliminar + plan.reemplazadas.length + tarifas.length;
+    const cambios = plan.nuevas.length + plan.actualizadas.length + porEliminar + plan.reemplazadas.length + tarifas.length + fichas.length;
     return (
       <div className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border p-4">
@@ -280,16 +310,35 @@ export function ImportarPlantillaHE() {
           </section>
         )}
 
-        {(tarifas.length > 0 || plan.reemplazadas.length > 0) && (
+        {avisos.length > 0 && (
+          <Alert>
+            <AlertTriangle aria-hidden />
+            <AlertTitle>Revisa las tarifas</AlertTitle>
+            <AlertDescription className="space-y-1">
+              {avisos.map((a) => (
+                <p key={a}>{a}</p>
+              ))}
+            </AlertDescription>
+          </Alert>
+        )}
+
+        {(tarifas.length > 0 || fichas.length > 0 || plan.reemplazadas.length > 0) && (
           <Alert>
             <AlertTriangle aria-hidden />
             <AlertTitle>Además, al confirmar:</AlertTitle>
             <AlertDescription>
               <ul className="list-disc pl-4">
+                {fichas.length > 0 && (
+                  <li>
+                    {fichas.length === 1 ? "Se actualizará 1 ficha" : `Se actualizarán ${n(fichas.length)} fichas`} según la hoja VALOR HORA, sin
+                    cambiar valores ni montos:{" "}
+                    {fichas.map((f) => `${f.nombre} (${f.antes || "sin ficha"} → ${f.despues})`).join(", ")}.
+                  </li>
+                )}
                 {tarifas.length > 0 && (
                   <li>
                     Se agregarán tarifas tomadas del valor hora de la plantilla para:{" "}
-                    {tarifas.map((t) => `${t.nombre} (50%: ${pesos(t.valor50)}, 100%: ${pesos(t.valor100)})`).join(", ")}.
+                    {tarifas.map((t) => `${t.nombre} (${valores(t)})`).join(", ")}.
                   </li>
                 )}
                 {plan.reemplazadas.length > 0 && (
@@ -372,7 +421,7 @@ export function ImportarPlantillaHE() {
         {leyendo ? <Loader2 className="size-8 animate-spin text-primary" aria-hidden /> : <Upload className="size-8 text-primary" aria-hidden />}
         <span className="font-medium">{leyendo ? `Leyendo ${etapa.archivo}…` : "Arrastra aquí la plantilla de horas extras o haz clic para elegirla"}</span>
         <span className="text-sm text-muted-foreground">
-          Se lee la hoja BASE. Cada fila se asocia al trabajador por su ficha (en Trabajadores → Tarifas) o por su nombre. Reimportar no duplica.
+          Se leen las horas de la hoja BASE y las fichas de VALOR HORA. Cada fila se asocia al trabajador por su ficha o por su nombre. Reimportar no duplica.
         </span>
         <input
           type="file"

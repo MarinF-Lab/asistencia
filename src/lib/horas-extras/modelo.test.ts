@@ -9,6 +9,7 @@ import {
   leerTarifa,
   leerTarifasPlantilla,
   montoHE,
+  planTarifas,
   recargoSugerido,
   tarifaParaGuardar,
   validarHoras,
@@ -111,6 +112,37 @@ describe("leerTarifasPlantilla", () => {
     );
     expect(r.tarifas.map((x) => [x.rut, x.valor50, x.valor100])).toEqual([["a", 1700, 2500], ["b", 1700, 2500]]);
     expect(r.sinValor).toEqual([{ ficha: "3", nombre: "EVA DIAZ" }]);
+  });
+});
+
+describe("planTarifas", () => {
+  const t = (rut: string, ficha: string, valor50 = 3000, valor100 = 4000) => ({ rut, nombre: `PERSONA ${rut}`, ficha, valor50, valor100 });
+  const mapa = (...xs: ReturnType<typeof t>[]) => new Map(xs.map((x) => [x.rut, x]));
+
+  it("actualiza solo la ficha, agrega a quien no tiene tarifa y deja igual al resto", () => {
+    const guardadas = mapa(t("a", "1104"), t("b", ""), t("c", "49"), t("no-viene", "7"));
+    const p = planTarifas([t("a", "55"), t("b", "1101"), t("c", "49"), t("d", "60")], guardadas);
+    expect(p.fichas.map((f) => [f.rut, f.antes, f.despues])).toEqual([["a", "1104", "55"], ["b", "", "1101"]]);
+    expect(p.nuevas.map((x) => x.rut)).toEqual(["d"]);
+    expect([p.dudosas, p.valoresDistintos]).toEqual([[], []]);
+    expect([...p.vigentes.values()].map((x) => [x.rut, x.ficha])).toEqual([["a", "55"], ["b", "1101"], ["c", "49"], ["no-viene", "7"], ["d", "60"]]);
+    expect(guardadas.get("a")!.ficha).toBe("1104"); // no modifica lo recibido
+  });
+
+  it("nunca cambia el valor guardado: lo informa, y la ficha igual se actualiza", () => {
+    const p = planTarifas([t("a", "55", 3500, 4500), t("b", "2", 3000, 4001)], mapa(t("a", "1104"), t("b", "2")));
+    expect(p.fichas.map((f) => f.rut)).toEqual(["a"]);
+    expect(p.valoresDistintos.map((v) => [v.guardada.rut, v.guardada.valor50, v.archivo.valor50])).toEqual([["a", 3000, 3500], ["b", 3000, 3000]]);
+    expect(p.vigentes.get("a")).toEqual(t("a", "55"));
+  });
+
+  it("no toca fichas dudosas: dos fichas para una persona o una ficha para dos", () => {
+    const guardadas = mapa(t("a", "1"), t("b", "2"), t("c", "3"), t("e", "5"));
+    const p = planTarifas([t("a", "10"), t("a", "11"), t("b", "20"), t("c", "20"), t("d", "20"), t("e", "50"), t("e", "50")], guardadas);
+    expect(p.dudosas.map((x) => x.rut)).toEqual(["a", "b", "c", "d"]);
+    expect(p.fichas.map((f) => f.rut)).toEqual(["e"]); // repetida, pero con la misma ficha
+    expect(p.nuevas).toEqual([]);
+    expect(["a", "b", "c"].map((r) => p.vigentes.get(r)!.ficha)).toEqual(["1", "2", "3"]);
   });
 });
 

@@ -43,6 +43,10 @@ consulta. El pago es **horas al 50% × `valor50` + horas al 100% × `valor100`**
 las columnas F y G de la hoja VALOR HORA. `ordinaria` es solo de referencia (la exigen las
 reglas). Las tarifas antiguas que solo tienen `ordinaria` se leen como × 1,5 y × 2.
 
+Al importar una plantilla de horas extras también se lee VALOR HORA: se actualizan las **fichas** y
+se agregan las tarifas que faltan, pero **no se cambian los valores guardados** (cambiarían los
+montos de meses anteriores). Los valores se cambian solo en Trabajadores.
+
 ### `marcaciones/{rut}_{AAAA-MM-DD}[_n]`
 Una fila del archivo del control de acceso. **Clave única = RUT + fecha de entrada**, que
 es también el ID del documento: reimportar el mismo período no duplica nada. Si se elige

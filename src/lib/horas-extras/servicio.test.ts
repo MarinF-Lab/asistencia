@@ -57,6 +57,17 @@ describe("aplicarPlantilla", () => {
     expect(porLote.flat().filter((o) => o.datos?.detalle === "resumen")).toHaveLength(1);
   });
 
+  it("al actualizar una ficha no reescribe los valores de la tarifa, y lo deja en la auditoría", async () => {
+    const fichas = [{ rut: "11111111-1", nombre: "JUAN PEREZ SOTO", antes: "1104", despues: "55" }];
+    await aplicarPlantilla(usuario, [], [], "resumen", undefined, { fichas });
+    const ops = (lotes as Op[][]).flat();
+    expect(ops.filter((o) => o.col === "tarifas")).toEqual([
+      { tipo: "update", col: "tarifas", id: "11111111-1", datos: { ficha: "55", actualizadoEn: "ahora" } },
+    ]);
+    expect(ops.filter((o) => o.col === "horasExtras")).toEqual([]);
+    expect(ops.find((o) => o.col === "auditoria")!.datos!.datos).toMatchObject({ fichas });
+  });
+
   it("sin nada que eliminar, no elimina ni audita eliminaciones", async () => {
     await aplicarPlantilla(usuario, nuevas(3), [], "resumen");
     const ops = (lotes as Op[][]).flat();

@@ -2,8 +2,9 @@ import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { leerTarifasPlantilla, montoHE } from "./modelo";
-import { leerHoja } from "./leer-hoja";
+import { utils, write } from "xlsx";
+import { leerTarifasPlantilla, montoHE, planTarifas } from "./modelo";
+import { leerHoja, leerHojas } from "./leer-hoja";
 import { interpretarBase, leerHoraFlexible, nombreCalza, planPlantilla, type HEGuardada } from "./plantilla";
 
 const ENC = ["FECHA", "FICHA", "NOMBRE", "FAENA", "CULTIVO", "VALOR 50%", "VALOR 100%", "HOR 50%", "HOR 100%", "TOTAL HOR", "TOTAL 50%", "TOTAL 100%", "SUMA TOTAL", "ENTRADA", "SALIDA", "CARGO"];
@@ -109,6 +110,32 @@ describe("interpretarBase", () => {
     const r = interpretarBase([ENC, fila(46328, 49, "ANDRES MUÑOZ", 1, ""), fila(46328, 49, "ANDRES MUÑOZ", 1.5, "")], { trabajadores, tarifas });
     expect(r.filas).toHaveLength(1);
     expect(r.filas[0].horas50).toBe(2.5);
+  });
+});
+
+describe("importar BASE y VALOR HORA juntas", () => {
+  it("lee solo las hojas pedidas, sin importar mayúsculas, y null si no existe", () => {
+    const libro = utils.book_new();
+    for (const [nombre, valor] of [["Resumen", "x"], ["base", 3837.72], ["VALOR  HORA", "y"]] as const)
+      utils.book_append_sheet(libro, utils.aoa_to_sheet([[valor]]), nombre);
+    const datos = write(libro, { type: "array", bookType: "xlsx" }) as ArrayBuffer;
+    expect(leerHojas(datos, ["BASE", "VALOR HORA", "OTRA"])).toEqual([[[3837.72]], [["y"]], null]);
+    expect(leerHojas(datos, ["OTRA"])).toEqual([null]);
+    expect(leerHoja(datos, "Base")).toEqual([[3837.72]]);
+  });
+
+  it("reconoce por la ficha nueva a dos personas que el nombre no permite distinguir", () => {
+    const guardadas = new Map(
+      [["11111111-1", "JUAN PEREZ SOTO", "1"], ["22222222-2", "JUAN PEREZ ROJAS", "2"]].map(([rut, nombre, ficha]) => [
+        rut,
+        { rut, nombre, ficha, valor50: 3837.72, valor100: 5116.96 },
+      ]),
+    );
+    const celdas = [ENC, fila(46328, 60, "JUAN PEREZ", 1, "")];
+    expect(interpretarBase(celdas, { trabajadores, tarifas: [...guardadas.values()] }).errores).toHaveLength(1);
+    const { vigentes } = planTarifas([{ ...guardadas.get("22222222-2")!, ficha: "60" }], guardadas);
+    const r = interpretarBase(celdas, { trabajadores, tarifas: [...vigentes.values()] });
+    expect([r.errores, r.filas.map((f) => f.rut)]).toEqual([[], ["22222222-2"]]);
   });
 });
 

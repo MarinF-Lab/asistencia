@@ -21,6 +21,7 @@ import {
   CONFIG_HE_DEFECTO,
   leerTarifa,
   tarifaParaGuardar,
+  type CambioFicha,
   type ConfigHorasExtras,
   type HoraExtra,
   type OrigenHE,
@@ -155,13 +156,16 @@ export async function aplicarPlantilla(
   actualizadas: { id: string; cambios: Partial<DatosHE> }[],
   detalle: string,
   alAvanzar?: (hechas: number, total: number) => void,
-  extra: { eliminar?: EliminadaHE[]; tarifas?: Tarifa[] } = {},
+  extra: { eliminar?: EliminadaHE[]; tarifas?: Tarifa[]; fichas?: CambioFicha[] } = {},
 ) {
   const base = db();
   const eliminar = extra.eliminar ?? [];
+  const fichas = extra.fichas ?? [];
   type Op = (l: ReturnType<typeof writeBatch>) => void;
   const ops: Op[] = [
     ...(extra.tarifas ?? []).map<Op>((t) => (l) => l.set(doc(base, COL.tarifas, t.rut), { ...tarifaParaGuardar(t), actualizadoEn: serverTimestamp() })),
+    // Solo cambia la ficha: no se reescriben los valores de la tarifa.
+    ...fichas.map<Op>((f) => (l) => l.update(doc(base, COL.tarifas, f.rut), { ficha: f.despues, actualizadoEn: serverTimestamp() })),
     ...nuevas.map<Op>((r) => (l) =>
       l.set(doc(collection(base, COL.horasExtras)), {
         ...r,
@@ -200,6 +204,7 @@ export async function aplicarPlantilla(
         actualizadas: actualizadas.length,
         eliminadas: eliminar.length,
         tarifasNuevas: extra.tarifas?.length ?? 0,
+        ...(fichas.length ? { fichas } : {}),
         origen: "plantilla",
       });
     await lote.commit();

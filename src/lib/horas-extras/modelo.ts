@@ -197,3 +197,48 @@ export function leerTarifasPlantilla(
   }
   return { tarifas, sinCoincidencia, sinValor };
 }
+
+export interface CambioFicha {
+  rut: string;
+  nombre: string;
+  antes: string;
+  despues: string;
+}
+
+/**
+ * Compara las tarifas de VALOR HORA con las guardadas, para importarlas junto con las horas extras:
+ * - `nuevas`: trabajadores sin tarifa guardada.
+ * - `fichas`: cambia solo la ficha. El valor guardado nunca se modifica aquí, porque también
+ *   cambiaría los montos de meses anteriores; si es distinto, queda en `valoresDistintos`.
+ * - `dudosas`: no se tocan. La persona aparece con fichas distintas o comparte ficha con otra.
+ * - `vigentes`: las guardadas con estos cambios, para reconocer a cada persona en la hoja BASE.
+ */
+export function planTarifas(archivo: Tarifa[], guardadas: Map<string, Tarifa>) {
+  const agrupar = (clave: (t: Tarifa) => string, valor: (t: Tarifa) => string) => {
+    const m = new Map<string, Set<string>>();
+    for (const t of archivo) m.set(clave(t), (m.get(clave(t)) ?? new Set()).add(valor(t)));
+    return m;
+  };
+  const fichasDe = agrupar((t) => t.rut, (t) => t.ficha);
+  const personasCon = agrupar((t) => t.ficha, (t) => t.rut);
+
+  const nuevas: Tarifa[] = [];
+  const fichas: CambioFicha[] = [];
+  const valoresDistintos: { guardada: Tarifa; archivo: Tarifa }[] = [];
+  const dudosas: Tarifa[] = [];
+  const vigentes = new Map(guardadas);
+  for (const t of new Map(archivo.map((x) => [x.rut, x])).values()) {
+    const g = guardadas.get(t.rut);
+    if (g && (Math.abs(g.valor50 - t.valor50) > 0.01 || Math.abs(g.valor100 - t.valor100) > 0.01))
+      valoresDistintos.push({ guardada: g, archivo: t });
+    if (g?.ficha.trim() === t.ficha) continue;
+    if (fichasDe.get(t.rut)!.size > 1 || [...fichasDe.get(t.rut)!].some((f) => personasCon.get(f)!.size > 1)) {
+      dudosas.push(t);
+      continue;
+    }
+    if (g) fichas.push({ rut: t.rut, nombre: t.nombre, antes: g.ficha.trim(), despues: t.ficha });
+    else nuevas.push(t);
+    vigentes.set(t.rut, g ? { ...g, ficha: t.ficha } : t);
+  }
+  return { nuevas, fichas, valoresDistintos, dudosas, vigentes };
+}
