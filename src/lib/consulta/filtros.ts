@@ -3,7 +3,7 @@
  * también lo usa la exportación a Excel/PDF.
  */
 import type { FilaTrabajador, TrabajadorEstado } from "@/lib/estados/estados";
-import { diaCorto } from "@/lib/modelo/fechas";
+import { diaCorto, formatearFecha } from "@/lib/modelo/fechas";
 import type { Estado, FechaISO, Hora } from "@/lib/modelo/tipos";
 
 export interface Filtros {
@@ -13,6 +13,9 @@ export interface Filtros {
   ruts: string[];
   desde: FechaISO;
   hasta: FechaISO;
+  /** Rango de fecha de ingreso del trabajador ("" = sin límite). */
+  ingresoDesde?: FechaISO | "";
+  ingresoHasta?: FechaISO | "";
 }
 
 export interface FilaConsulta {
@@ -39,8 +42,29 @@ export interface GrupoConsulta {
 
 const pasa = <T>(lista: T[], valor: T) => lista.length === 0 || lista.includes(valor);
 
-export function filtrarTrabajador(t: TrabajadorEstado, f: Pick<Filtros, "supervisores" | "areas" | "ruts">) {
-  return pasa(f.supervisores, t.supervisor) && pasa(f.areas, t.area) && pasa(f.ruts, t.rut);
+/** true si la fecha de ingreso está dentro del rango (los extremos vacíos no limitan). */
+export function pasaIngreso(fechaIngreso: FechaISO, desde?: FechaISO | "", hasta?: FechaISO | ""): boolean {
+  return (!desde || fechaIngreso >= desde) && (!hasta || fechaIngreso <= hasta);
+}
+
+/** Texto del filtro de ingreso, o null si no hay filtro. */
+export function describirIngreso(desde?: FechaISO | "", hasta?: FechaISO | ""): string | null {
+  if (desde && hasta) return `Ingreso: ${formatearFecha(desde)} al ${formatearFecha(hasta)}`;
+  if (desde) return `Ingreso: desde ${formatearFecha(desde)}`;
+  if (hasta) return `Ingreso: hasta ${formatearFecha(hasta)}`;
+  return null;
+}
+
+export function filtrarTrabajador(
+  t: TrabajadorEstado,
+  f: Pick<Filtros, "supervisores" | "areas" | "ruts" | "ingresoDesde" | "ingresoHasta">,
+) {
+  return (
+    pasa(f.supervisores, t.supervisor) &&
+    pasa(f.areas, t.area) &&
+    pasa(f.ruts, t.rut) &&
+    pasaIngreso(t.fechaIngreso, f.ingresoDesde, f.ingresoHasta)
+  );
 }
 
 /** Agrupa por trabajador las filas por día que cumplen los filtros (omite días sin estado). */

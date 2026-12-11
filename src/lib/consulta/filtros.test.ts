@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { calcularPeriodo, type TrabajadorEstado } from "@/lib/estados/estados";
-import { armarConsulta, opcionesFiltros } from "./filtros";
+import { armarConsulta, describirIngreso, opcionesFiltros, pasaIngreso } from "./filtros";
 
 const t = (rut: string, sup: string, area: string): TrabajadorEstado => ({
   rut, nombre: `N ${rut}`, area, supervisor: sup, fechaIngreso: "2026-11-01", fechaBaja: null, activo: true, ultimaMarcacion: "2026-11-20",
@@ -45,5 +45,22 @@ describe("armarConsulta", () => {
     const o = opcionesFiltros(filas.map((f) => f.trabajador));
     expect(o.supervisores).toEqual(["SUP A", "SUP B"]);
     expect(o.areas).toEqual(["FUNDO", "TRANSVERSAL"]);
+  });
+});
+
+describe("filtro por fecha de ingreso", () => {
+  it("respeta los extremos y los vacíos no limitan", () => {
+    expect(pasaIngreso("2026-11-01", "", "")).toBe(true);
+    expect(pasaIngreso("2026-11-01", "2026-11-01", "2026-11-30")).toBe(true);
+    expect(pasaIngreso("2026-10-31", "2026-11-01", "")).toBe(false);
+    expect(pasaIngreso("2026-12-01", "", "2026-11-30")).toBe(false);
+  });
+
+  it("filtra la consulta y se describe para la exportación", () => {
+    const base = { supervisores: [], areas: [], estados: [], ruts: [], desde: "2026-11-02", hasta: "2026-11-06" };
+    expect(armarConsulta(filas, { ...base, ingresoDesde: "2026-11-02" })).toEqual([]);
+    expect(armarConsulta(filas, { ...base, ingresoHasta: "2026-11-01" }).length).toBeGreaterThan(0);
+    expect(describirIngreso("2026-11-01", "")).toBe("Ingreso: desde 01/11/2026");
+    expect(describirIngreso("", "")).toBeNull();
   });
 });

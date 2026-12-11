@@ -47,6 +47,22 @@ export interface Trabajador<T = unknown> {
    * Es independiente de `turno`, que viene del archivo. Ver lib/horas-extras/horario.ts.
    */
   horario?: ({ entrada: string; salida: string } | null)[] | null;
+  /**
+   * true cuando la fecha de ingreso viene de la nómina de ctrlit o la corrigió el administrador:
+   * la importación de asistencias ya no la adelanta a la primera marcación.
+   */
+  fechaIngresoOficial?: boolean;
+  /** Datos de la nómina de trabajadores de ctrlit (exportTrab). */
+  nombres?: string;
+  primerApellido?: string;
+  segundoApellido?: string;
+  tipoCosto?: string;
+  email?: string;
+  estadoCivil?: string;
+  sexo?: string;
+  fechaNacimiento?: FechaISO | null;
+  domicilio?: string;
+  comuna?: string;
   actualizadoEn: T;
 }
 

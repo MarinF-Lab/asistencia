@@ -2,7 +2,7 @@
  * Arma las tablas que se exportan (Excel y PDF usan exactamente las mismas filas).
  * Módulo puro, sin SheetJS ni jsPDF.
  */
-import type { GrupoConsulta, Filtros } from "@/lib/consulta/filtros";
+import { describirIngreso, type GrupoConsulta, type Filtros } from "@/lib/consulta/filtros";
 import { ESTADOS_TOTALES, formatearHoras, type FilaTrabajador } from "@/lib/estados/estados";
 import { diaCorto, formatearFecha } from "@/lib/modelo/fechas";
 import { formatearRut } from "@/lib/modelo/rut";
@@ -66,6 +66,8 @@ export function tablaControl(
     fechas: FechaISO[];
     mesTexto: string;
     busqueda: string;
+    /** Otros filtros aplicados en pantalla (personal elegido, ingreso), ya en texto. */
+    filtrosTexto?: string[];
     generado: string;
   } & OpcionesControl,
 ): TablaExportable {
@@ -99,7 +101,9 @@ export function tablaControl(
     titulo: `Control de asistencia — ${params.mesTexto}`,
     subtitulo: [
       `Período: ${formatearFecha(desde)} al ${formatearFecha(hasta)}`,
-      params.busqueda ? `Búsqueda: "${params.busqueda}"` : "Todos los trabajadores visibles",
+      ...(params.busqueda || params.filtrosTexto?.length
+        ? [...(params.busqueda ? [`Búsqueda: "${params.busqueda}"`] : []), ...(params.filtrosTexto ?? [])]
+        : ["Todos los trabajadores visibles"]),
       `Generado: ${params.generado}`,
     ],
     encabezado: [...fijas, ...fechas.map((f) => f.slice(8)), ...ESTADOS_TOTALES, "Horas"],
@@ -134,6 +138,7 @@ export function describirFiltros(f: Filtros, nombres: Map<string, string>): stri
       "Trabajador",
       f.ruts.map((r) => nombres.get(r) ?? r),
     ),
+    describirIngreso(f.ingresoDesde, f.ingresoHasta),
   ].filter((x): x is string => !!x);
 }
 

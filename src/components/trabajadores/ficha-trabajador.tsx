@@ -118,7 +118,28 @@ export function FichaTrabajador() {
         <Dato etiqueta="Último turno marcado" valor={t.turno ?? ""} />
         <Dato etiqueta="Fecha de ingreso" valor={formatearFecha(t.fechaIngreso)} />
         <Dato etiqueta="Última marcación" valor={formatearFecha(t.ultimaMarcacion)} />
+        <Dato etiqueta="Tipo de costo" valor={t.tipoCosto ?? ""} />
       </dl>
+
+      {/* Datos personales de la nómina de ctrlit: solo el administrador los ve en pantalla. */}
+      {usuario.rol === "admin" && (
+        <section className="space-y-2">
+          <h2 className="text-sm font-semibold text-muted-foreground">Datos personales</h2>
+          <dl className="grid grid-cols-2 gap-4 rounded-xl border p-4 sm:grid-cols-4">
+            <Dato etiqueta="Email de contacto" valor={t.email ?? ""} />
+            <Dato etiqueta="Estado civil" valor={t.estadoCivil ?? ""} />
+            <Dato etiqueta="Sexo" valor={t.sexo ?? ""} />
+            <Dato etiqueta="Fecha de nacimiento" valor={t.fechaNacimiento ? formatearFecha(t.fechaNacimiento) : ""} />
+            <Dato etiqueta="Domicilio" valor={t.domicilio ?? ""} />
+            <Dato etiqueta="Comuna" valor={t.comuna ?? ""} />
+          </dl>
+          {!t.email && !t.domicilio && !t.comuna && (
+            <p className="text-xs text-muted-foreground">
+              Sin datos aún: se completan al importar la nómina de trabajadores de ctrlit.
+            </p>
+          )}
+        </section>
+      )}
 
       <HorarioYTarifa key={rut} t={t} onGuardado={() => setVersion((v) => v + 1)} />
 
@@ -207,6 +228,8 @@ function EditarEstado({ t, onGuardado }: { t: Trabajador & { rut: string }; onGu
         activo,
         fechaBaja: baja,
         fechaIngreso,
+        // Una corrección manual no se pisa con la primera marcación de una importación.
+        ...(fechaIngreso !== t.fechaIngreso ? { fechaIngresoOficial: true } : {}),
         actualizadoEn: serverTimestamp(),
       });
       auditarEnLote(

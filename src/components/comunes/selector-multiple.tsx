@@ -20,6 +20,7 @@ export function SelectorMultiple({
   seleccion,
   onChange,
   buscable = true,
+  ocultarEtiqueta = false,
   className,
 }: {
   etiqueta: string;
@@ -27,6 +28,8 @@ export function SelectorMultiple({
   seleccion: string[];
   onChange: (valores: string[]) => void;
   buscable?: boolean;
+  /** Para barras de herramientas: la etiqueta solo la leen los lectores de pantalla. */
+  ocultarEtiqueta?: boolean;
   className?: string;
 }) {
   const [q, setQ] = useState("");
@@ -48,13 +51,15 @@ export function SelectorMultiple({
 
   return (
     <div className={cn("space-y-1.5", className)}>
-      <span className="text-xs font-medium text-muted-foreground">{etiqueta}</span>
+      <span className={ocultarEtiqueta ? "sr-only" : "text-xs font-medium text-muted-foreground"}>{etiqueta}</span>
       <Popover>
         <PopoverTrigger
           className="flex h-9 w-full items-center justify-between gap-2 rounded-lg border border-input bg-background px-2.5 text-left text-sm shadow-xs focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
           aria-label={`${etiqueta}: ${resumen}`}
         >
-          <span className={cn("truncate", seleccion.length === 0 && "text-muted-foreground")}>{resumen}</span>
+          <span className={cn("truncate", seleccion.length === 0 && "text-muted-foreground")}>
+            {ocultarEtiqueta ? `${etiqueta}: ${resumen}` : resumen}
+          </span>
           <ChevronDown className="size-4 shrink-0 text-muted-foreground" aria-hidden />
         </PopoverTrigger>
         <PopoverContent align="start" className="w-(--anchor-width) min-w-64 p-2">

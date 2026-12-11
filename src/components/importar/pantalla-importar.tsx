@@ -26,7 +26,8 @@ import {
 } from "@/lib/importacion/plan";
 import { formatearFecha } from "@/lib/modelo/fechas";
 import { cn } from "@/lib/utils";
-import { BotonCtrlit } from "./boton-ctrlit";
+import { BotonCtrlit, BotonNominaCtrlit } from "./boton-ctrlit";
+import { RevisionNomina, type RevisionNominaDatos } from "./revision-nomina";
 import { EliminarRegistros } from "./eliminar-registros";
 import { PanelDuplicados } from "./duplicados";
 import { TablaActualizadas, TablaErrores, TablaNuevas } from "./tablas";
@@ -41,6 +42,7 @@ type Etapa =
       plan: PlanImportacion;
       trabajadores: CambioTrabajador[];
     }
+  | ({ tipo: "nomina" } & RevisionNominaDatos)
   | { tipo: "guardando"; archivo: string; hechas: number; total: number }
   | { tipo: "listo"; archivo: string; resumen: string[] };
 
@@ -66,6 +68,25 @@ export function PantallaImportar() {
     setEtapa({ tipo: "leyendo", archivo: archivo.name });
     try {
       const celdas = leerLibro(await archivo.arrayBuffer(), archivo.name);
+      const nomina = await import("@/lib/importacion/trabajadores");
+      if (nomina.esNominaTrabajadores(celdas)) {
+        const lectura = nomina.interpretarNomina(celdas);
+        if (!lectura.fichas.length) {
+          setEtapa({ tipo: "inicio" });
+          setError(
+            lectura.errores.length
+              ? `Ninguna fila de la nómina se pudo leer (${lectura.errores.length} con errores).`
+              : "La nómina no trae trabajadores.",
+          );
+          return;
+        }
+        const guardados = modoDemo
+          ? new Map<string, Record<string, unknown>>()
+          : await (await import("@/lib/importacion/firestore")).cargarFichasGuardadas();
+        const r = nomina.cambiosNomina(lectura.fichas, guardados);
+        setEtapa({ tipo: "nomina", archivo: archivo.name, lectura, ...r });
+        return;
+      }
       const lectura = interpretarFilas(celdas);
       if (!lectura.filas.length) {
         setEtapa({ tipo: "inicio" });
@@ -166,6 +187,37 @@ export function PantallaImportar() {
     }
   }
 
+  async function confirmarNomina() {
+    if (etapa.tipo !== "nomina" || !usuario) return;
+    const { archivo, cambios, sinCambios, lectura, sinFechaIngreso } = etapa;
+    const nuevos = cambios.filter((c) => c.nuevo).length;
+    const actualizados = cambios.length - nuevos;
+    const errores = lectura.errores.length + sinFechaIngreso.length;
+    setEtapa({ tipo: "guardando", archivo, hechas: 0, total: 1 });
+    try {
+      const { escribirNomina } = await import("@/lib/importacion/firestore");
+      await escribirNomina({
+        cambios,
+        usuario: { uid: usuario.uid, nombre: usuario.nombre },
+        detalleAuditoria: `Importó la nómina ${archivo}: ${nuevos} trabajadores nuevos, ${actualizados} actualizados, ${sinCambios} sin cambios${errores ? `, ${errores} filas con error` : ""}.`,
+        datosAuditoria: { archivo, tipo: "nomina", nuevos, actualizados, sinCambios, errores },
+        alAvanzar: (hechas, total) => setEtapa({ tipo: "guardando", archivo, hechas, total }),
+      });
+      const lineas = [
+        nuevos ? `${n(nuevos)} trabajadores nuevos` : null,
+        `${n(actualizados)} trabajadores actualizados`,
+        `${n(sinCambios)} sin cambios`,
+        errores ? `${n(errores)} filas con error no se importaron` : null,
+      ].filter(Boolean) as string[];
+      setEtapa({ tipo: "listo", archivo, resumen: lineas });
+      toast.success("Trabajadores actualizados");
+    } catch (e) {
+      console.error(e);
+      toast.error("La importación se interrumpió. Puedes volver a subir el archivo: no se duplicará nada.");
+      setEtapa({ tipo: "inicio" });
+    }
+  }
+
   function reiniciar() {
     setEtapa({ tipo: "inicio" });
     setError(null);
@@ -204,6 +256,10 @@ export function PantallaImportar() {
         </Button>
       </div>
     );
+  }
+
+  if (etapa.tipo === "nomina") {
+    return <RevisionNomina datos={etapa} modoDemo={modoDemo} onConfirmar={confirmarNomina} onCancelar={reiniciar} />;
   }
 
   if (etapa.tipo === "revision") {
@@ -334,6 +390,7 @@ export function PantallaImportar() {
   return (
     <div className="space-y-4">
       <BotonCtrlit />
+      <BotonNominaCtrlit />
       <label
         onDragOver={(e) => {
           e.preventDefault();
@@ -357,8 +414,8 @@ export function PantallaImportar() {
           {leyendo ? `Leyendo ${etapa.archivo}…` : "Arrastra aquí el archivo o haz clic para elegirlo"}
         </span>
         <span className="text-sm text-muted-foreground">
-          Archivo del control de acceso (.xls, .xlsx o .csv). Puede traer uno o varios días: lo que ya
-          está guardado no se duplica.
+          Archivo de asistencia o nómina de trabajadores de ctrlit (.xls, .xlsx o .csv). Se reconoce
+          solo; lo que ya está guardado no se duplica.
         </span>
         <input
           ref={inputRef}

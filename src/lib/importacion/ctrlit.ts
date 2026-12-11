@@ -35,6 +35,11 @@ export function enlaceCtrlit(desde: FechaISO, hasta: FechaISO, reporte = CTRLIT_
   return `${BASE}/${reporte}?${p.toString()}`;
 }
 
+/** Enlace de la nómina de trabajadores (exportTrab): datos personales, ingreso y supervisor. */
+export function enlaceNominaCtrlit(reporte = CTRLIT_REPORTE): string {
+  return `https://app.ctrlit.cl/ctrl/csv/exportTrab/${reporte}?sp=`;
+}
+
 /**
  * Rango a descargar: desde el último día ya importado (se repite a propósito, porque ese día
  * suele quedar con salidas pendientes) hasta hoy. Sin datos previos: desde el día 1 del mes.

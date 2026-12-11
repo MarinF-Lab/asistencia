@@ -192,6 +192,8 @@ export interface TrabajadorGuardado {
   ultimaMarcacion: FechaISO;
   activo: boolean;
   fechaBaja: FechaISO | null;
+  /** La fecha de ingreso viene de la nómina o la fijó el administrador: no se adelanta. */
+  fechaIngresoOficial?: boolean;
 }
 
 export interface CambioTrabajador {
@@ -216,7 +218,8 @@ export interface CambioTrabajador {
 
 /**
  * Crea o actualiza trabajadores. Supervisor, área y turno se toman del registro más
- * reciente; si el archivo es más antiguo que lo guardado, solo se ajusta la fecha de ingreso.
+ * reciente; si el archivo es más antiguo que lo guardado, solo se ajusta la fecha de ingreso
+ * (salvo que sea oficial: nómina de ctrlit o corrección del administrador).
  */
 export function cambiosTrabajadores(
   filas: FilaImportada[],
@@ -257,7 +260,8 @@ export function cambiosTrabajadores(
     }
 
     const masReciente = ultima.fecha >= g.ultimaMarcacion;
-    const fechaIngreso = primera.fecha < g.fechaIngreso ? primera.fecha : g.fechaIngreso;
+    const fechaIngreso =
+      !g.fechaIngresoOficial && primera.fecha < g.fechaIngreso ? primera.fecha : g.fechaIngreso;
     if (!masReciente && fechaIngreso === g.fechaIngreso) continue; // nada que cambiar
     cambios.push({
       rut,

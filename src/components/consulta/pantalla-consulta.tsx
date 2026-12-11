@@ -3,6 +3,7 @@
 import { Fragment, useMemo, useState } from "react";
 import { Loader2, SlidersHorizontal } from "lucide-react";
 import { BotonesExportar, marcaGenerado } from "@/components/comunes/botones-exportar";
+import { CamposIngreso } from "@/components/comunes/filtro-ingreso";
 import { SelectorMultiple } from "@/components/comunes/selector-multiple";
 import { tablaConsulta } from "@/lib/exportar/tablas";
 import { InsigniaEstado, ORDEN_LEYENDA } from "@/components/estados/estado-visual";
@@ -32,7 +33,9 @@ function PanelFiltros({
   esSupervisor: boolean;
 }) {
   const hayFiltros =
-    filtros.supervisores.length + filtros.areas.length + filtros.estados.length + filtros.ruts.length > 0;
+    filtros.supervisores.length + filtros.areas.length + filtros.estados.length + filtros.ruts.length > 0 ||
+    !!filtros.ingresoDesde ||
+    !!filtros.ingresoHasta;
   return (
     <div className="space-y-4">
       <div className="grid grid-cols-2 gap-2">
@@ -83,12 +86,18 @@ function PanelFiltros({
         seleccion={filtros.ruts}
         onChange={(ruts) => setFiltros({ ...filtros, ruts })}
       />
+      <CamposIngreso
+        valor={{ desde: filtros.ingresoDesde ?? "", hasta: filtros.ingresoHasta ?? "" }}
+        onChange={(v) => setFiltros({ ...filtros, ingresoDesde: v.desde, ingresoHasta: v.hasta })}
+      />
       {hayFiltros && (
         <Button
           variant="ghost"
           size="sm"
           className="w-full"
-          onClick={() => setFiltros({ ...filtros, supervisores: [], areas: [], estados: [], ruts: [] })}
+          onClick={() =>
+            setFiltros({ ...filtros, supervisores: [], areas: [], estados: [], ruts: [], ingresoDesde: "", ingresoHasta: "" })
+          }
         >
           Quitar filtros
         </Button>
@@ -108,6 +117,8 @@ export function PantallaConsulta() {
     ruts: [],
     desde: `${hoy.slice(0, 7)}-01`,
     hasta: hoy,
+    ingresoDesde: "",
+    ingresoHasta: "",
   });
   const { filas, error, cargando } = usePeriodo(filtros.desde, filtros.hasta);
   const opciones = useMemo(() => opcionesFiltros(filas.map((f) => f.trabajador)), [filas]);
