@@ -3,10 +3,12 @@
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import { ChevronRight, Loader2, Search } from "lucide-react";
+import { FiltroIngreso, type RangoIngreso } from "@/components/comunes/filtro-ingreso";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Input } from "@/components/ui/input";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useSesion } from "@/lib/auth/sesion";
+import { pasaIngreso } from "@/lib/consulta/filtros";
 import { usePeriodo } from "@/lib/datos/use-periodo";
 import { EXPLICACION_PORCENTAJE, porcentajeAsistencia } from "@/lib/estados/porcentaje";
 import { formatearFecha, hoyISO } from "@/lib/modelo/fechas";
@@ -16,6 +18,12 @@ import { HorariosTrabajadores } from "./horarios";
 import { TarifasTrabajadores } from "./tarifas";
 
 type FiltroActivo = "activos" | "inactivos" | "todos";
+type Orden = "nombre" | "ingreso-reciente" | "ingreso-antiguo";
+const ORDENES: { valor: Orden; etiqueta: string }[] = [
+  { valor: "nombre", etiqueta: "Nombre" },
+  { valor: "ingreso-reciente", etiqueta: "Ingreso más reciente" },
+  { valor: "ingreso-antiguo", etiqueta: "Ingreso más antiguo" },
+];
 
 export function colorPorcentaje(p: number | null) {
   if (p === null) return "text-muted-foreground";
@@ -55,6 +63,8 @@ function Listado() {
   const { filas, datos, error, cargando } = usePeriodo(desde, hoy);
   const [busqueda, setBusqueda] = useState("");
   const [filtro, setFiltro] = useState<FiltroActivo>("activos");
+  const [orden, setOrden] = useState<Orden>("nombre");
+  const [ingreso, setIngreso] = useState<RangoIngreso>({ desde: "", hasta: "" });
 
   const porRut = useMemo(() => new Map(filas.map((f) => [f.trabajador.rut, f])), [filas]);
   const lista = useMemo(() => {
@@ -62,8 +72,14 @@ function Listado() {
     return (datos?.trabajadores ?? [])
       .filter((t) => (filtro === "todos" ? true : filtro === "activos" ? t.activo : !t.activo))
       .filter((t) => !q || t.nombre.includes(q) || t.rut.includes(q) || t.supervisor.includes(q))
-      .sort((a, b) => a.nombre.localeCompare(b.nombre, "es"));
-  }, [datos, busqueda, filtro]);
+      .filter((t) => pasaIngreso(t.fechaIngreso, ingreso.desde, ingreso.hasta))
+      .sort((a, b) => {
+        const porNombre = a.nombre.localeCompare(b.nombre, "es");
+        if (orden === "ingreso-reciente") return b.fechaIngreso.localeCompare(a.fechaIngreso) || porNombre;
+        if (orden === "ingreso-antiguo") return a.fechaIngreso.localeCompare(b.fechaIngreso) || porNombre;
+        return porNombre;
+      });
+  }, [datos, busqueda, filtro, orden, ingreso]);
 
   return (
     <div className="space-y-4">
@@ -94,6 +110,21 @@ function Listado() {
             </button>
           ))}
         </div>
+        <FiltroIngreso valor={ingreso} onChange={setIngreso} />
+        <label className="flex items-center gap-2 text-sm text-muted-foreground">
+          Ordenar por
+          <select
+            value={orden}
+            onChange={(e) => setOrden(e.target.value as Orden)}
+            className="h-9 rounded-lg border border-input bg-background px-2 text-sm text-foreground shadow-xs focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+          >
+            {ORDENES.map((o) => (
+              <option key={o.valor} value={o.valor}>
+                {o.etiqueta}
+              </option>
+            ))}
+          </select>
+        </label>
         {cargando && <Loader2 className="size-4 animate-spin text-muted-foreground" aria-label="Cargando" />}
       </div>
 
@@ -125,7 +156,7 @@ function Listado() {
                         {!t.activo && <span className="ml-2 rounded bg-zinc-200 px-1.5 py-0.5 text-xs font-normal">Inactivo</span>}
                       </p>
                       <p className="truncate text-xs text-muted-foreground">
-                        {formatearRut(t.rut)} · {t.area} · {t.supervisor}
+                        {formatearRut(t.rut)} · {t.area || "Sin área"} · {t.supervisor} · Ingreso {formatearFecha(t.fechaIngreso)}
                       </p>
                     </div>
                     <span className={cn("text-sm font-semibold tabular-nums", colorPorcentaje(p))}>

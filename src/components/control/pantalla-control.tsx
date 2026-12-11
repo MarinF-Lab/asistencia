@@ -4,6 +4,8 @@ import { useEffect, useMemo, useState } from "react";
 import { ChevronLeft, ChevronRight, Columns3, Loader2, Maximize2, Minimize2, Search } from "lucide-react";
 import { toast } from "sonner";
 import { BotonesExportar, exportarArchivo, marcaGenerado } from "@/components/comunes/botones-exportar";
+import { FiltroIngreso, type RangoIngreso } from "@/components/comunes/filtro-ingreso";
+import { SelectorMultiple } from "@/components/comunes/selector-multiple";
 import { DetalleDia } from "@/components/control/detalle-dia";
 import { DialogoPdf } from "@/components/control/dialogo-pdf";
 import { tablaControl } from "@/lib/exportar/tablas";
@@ -12,6 +14,7 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useSesion } from "@/lib/auth/sesion";
+import { describirIngreso, pasaIngreso } from "@/lib/consulta/filtros";
 import { cargarPeriodo, mensajeErrorCarga, type DatosPeriodo } from "@/lib/datos/periodo";
 import {
   calcularPeriodo,
@@ -21,6 +24,7 @@ import {
   type TrabajadorEstado,
 } from "@/lib/estados/estados";
 import { diaCorto, esFinDeSemana, hoyISO, rangoFechas, sumarDias } from "@/lib/modelo/fechas";
+import { formatearRut } from "@/lib/modelo/rut";
 import { cn } from "@/lib/utils";
 
 const MESES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
@@ -33,6 +37,17 @@ const CODIGO_TOTAL: Record<(typeof ESTADOS_TOTALES)[number], string> = {
 };
 
 const CLAVE_AREA_SUP = "asistencia.control.areaSupervisor";
+const CLAVE_PERSONAL = "asistencia.control.personal";
+
+/** Listado de personal elegido en Control (se recuerda en este navegador). */
+function leerPersonal(): string[] {
+  try {
+    const v = JSON.parse(localStorage.getItem(CLAVE_PERSONAL) ?? "[]");
+    return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
+  } catch {
+    return [];
+  }
+}
 
 function limitesMes(mes: string) {
   const [a, m] = mes.split("-").map(Number);
@@ -57,6 +72,16 @@ export function PantallaControl() {
   const { desde, hasta } = limitesMes(mes);
 
   const [pdfAbierto, setPdfAbierto] = useState(false);
+  const [personal, setPersonal] = useState<string[]>(leerPersonal);
+  const [ingreso, setIngreso] = useState<RangoIngreso>({ desde: "", hasta: "" });
+  function cambiarPersonal(ruts: string[]) {
+    setPersonal(ruts);
+    try {
+      localStorage.setItem(CLAVE_PERSONAL, JSON.stringify(ruts));
+    } catch {
+      /* sin almacenamiento: solo dura esta visita */
+    }
+  }
 
   // Pantalla completa: la tabla ocupa toda la ventana (se sale con Esc o con "Salir").
   const [ampliado, setAmpliado] = useState(false);
@@ -122,10 +147,35 @@ export function PantallaControl() {
     return calcularPeriodo({ desde, hasta, hoy, ...datos.valor });
   }, [datos, mes, desde, hasta, hoy]);
 
+  const opcionesPersonal = useMemo(
+    () =>
+      [...filas]
+        .map((f) => f.trabajador)
+        .sort((a, b) => a.nombre.localeCompare(b.nombre, "es"))
+        .map((t) => ({ valor: t.rut, etiqueta: t.nombre, detalle: `${formatearRut(t.rut)} · ${t.supervisor}` })),
+    [filas],
+  );
+  // Solo cuentan los elegidos que tienen datos este mes (la lista se recuerda entre meses).
+  const personalDelMes = useMemo(() => {
+    const presentes = new Set(filas.map((f) => f.trabajador.rut));
+    return personal.filter((r) => presentes.has(r));
+  }, [filas, personal]);
+
   const visibles = useMemo(() => {
     const q = busqueda.trim().toUpperCase();
-    return q ? filas.filter((f) => f.trabajador.nombre.includes(q) || f.trabajador.rut.includes(q)) : filas;
-  }, [filas, busqueda]);
+    const elegidos = new Set(personal);
+    return filas.filter(
+      ({ trabajador: t }) =>
+        (elegidos.size === 0 || elegidos.has(t.rut)) &&
+        pasaIngreso(t.fechaIngreso, ingreso.desde, ingreso.hasta) &&
+        (!q || t.nombre.includes(q) || t.rut.includes(q)),
+    );
+  }, [filas, busqueda, personal, ingreso]);
+
+  const filtrosTexto = [
+    ...(personal.length ? [`Personal seleccionado: ${visibles.length} trabajadores`] : []),
+    ...(describirIngreso(ingreso.desde, ingreso.hasta) ? [describirIngreso(ingreso.desde, ingreso.hasta)!] : []),
+  ];
 
   const feriados = datos?.valor.feriados ?? new Map<string, string>();
   const [anio, numMes] = mes.split("-").map(Number);
@@ -162,6 +212,15 @@ export function PantallaControl() {
             onChange={(e) => setBusqueda(e.target.value)}
           />
         </div>
+        <SelectorMultiple
+          etiqueta="Personal"
+          ocultarEtiqueta
+          className="w-full sm:w-56"
+          opciones={opcionesPersonal}
+          seleccion={personal}
+          onChange={cambiarPersonal}
+        />
+        <FiltroIngreso valor={ingreso} onChange={setIngreso} />
         {cargando && <Loader2 className="size-4 animate-spin text-muted-foreground" aria-label="Cargando" />}
         <div className="flex flex-wrap items-center gap-2 sm:ml-auto">
           <Button
@@ -192,6 +251,7 @@ export function PantallaControl() {
                 fechas,
                 mesTexto: `${MESES[numMes - 1]} ${anio}`,
                 busqueda: busqueda.trim(),
+                filtrosTexto,
                 generado: marcaGenerado(usuario?.nombre ?? ""),
               })
             }
@@ -206,6 +266,13 @@ export function PantallaControl() {
           <AlertTitle>No se pudo cargar el control</AlertTitle>
           <AlertDescription>{error}</AlertDescription>
         </Alert>
+      )}
+
+      {!error && !cargando && filas.length > 0 && visibles.length === 0 && (
+        <p className="rounded-lg border border-dashed px-4 py-10 text-center text-sm text-muted-foreground">
+          Ningún trabajador cumple los filtros.
+          {personal.length > 0 && personalDelMes.length === 0 && " Las personas seleccionadas no tienen datos en este mes."}
+        </p>
       )}
 
       {!error && !cargando && filas.length === 0 && (
@@ -324,6 +391,7 @@ export function PantallaControl() {
                   fechas,
                   mesTexto: `${MESES[numMes - 1]} ${anio}`,
                   busqueda: busqueda.trim(),
+                  filtrosTexto,
                   generado: marcaGenerado(usuario?.nombre ?? ""),
                   ...opciones,
                 }),

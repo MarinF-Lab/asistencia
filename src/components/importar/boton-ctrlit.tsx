@@ -2,12 +2,12 @@
 
 import { useEffect, useState } from "react";
 import { collection, getDocs, limit, orderBy, query } from "firebase/firestore";
-import { CloudDownload, Pencil } from "lucide-react";
+import { CloudDownload, Pencil, Users } from "lucide-react";
 import { buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useSesion } from "@/lib/auth/sesion";
 import { db } from "@/lib/firebase/cliente";
-import { enlaceCtrlit, rangoSugerido } from "@/lib/importacion/ctrlit";
+import { enlaceCtrlit, enlaceNominaCtrlit, rangoSugerido } from "@/lib/importacion/ctrlit";
 import { COL } from "@/lib/modelo/colecciones";
 import { formatearFecha, hoyISO } from "@/lib/modelo/fechas";
 import type { FechaISO } from "@/lib/modelo/tipos";
@@ -101,6 +101,28 @@ export function BotonCtrlit() {
         <li>Pulsa “Descargar de ctrlit”. Si te pide iniciar sesión en ctrlit, entra y vuelve a pulsar el botón.</li>
         <li>Cuando termine la descarga, arrastra el archivo “Asistencia_….xls” al recuadro de abajo.</li>
       </ol>
+    </div>
+  );
+}
+
+/** Descarga la nómina de trabajadores de ctrlit (fecha de ingreso, supervisor, datos personales). */
+export function BotonNominaCtrlit() {
+  return (
+    <div className="rounded-xl border bg-muted/30 p-4">
+      <div className="flex flex-wrap items-center gap-3">
+        <div className="min-w-0 flex-1">
+          <p className="font-medium">Actualizar trabajadores desde ctrlit</p>
+          <p className="text-sm text-muted-foreground">
+            Fecha de ingreso, especialidad, tipo de costo, supervisor y datos personales.
+          </p>
+        </div>
+        <a href={enlaceNominaCtrlit()} target="_blank" rel="noreferrer" className={buttonVariants({ variant: "outline" })}>
+          <Users aria-hidden /> Descargar trabajadores
+        </a>
+      </div>
+      <p className="mt-3 text-xs text-muted-foreground">
+        Cuando termine la descarga, arrastra el archivo al mismo recuadro de abajo: se reconoce solo.
+      </p>
     </div>
   );
 }

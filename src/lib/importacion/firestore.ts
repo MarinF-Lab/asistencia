@@ -19,6 +19,7 @@ import { COL, MAX_OPS_LOTE } from "@/lib/modelo/colecciones";
 import type { FechaISO } from "@/lib/modelo/tipos";
 import type { FilaImportada } from "./interpretar";
 import type { CambioTrabajador, MarcacionGuardada, Operacion, TrabajadorGuardado } from "./plan";
+import type { CambioFicha } from "./trabajadores";
 
 export async function cargarMarcacionesGuardadas(
   desde: FechaISO,
@@ -53,6 +54,7 @@ export async function cargarTrabajadoresGuardados(): Promise<Map<string, Trabaja
           ultimaMarcacion: x.ultimaMarcacion ?? x.fechaIngreso,
           activo: x.activo !== false,
           fechaBaja: x.fechaBaja ?? null,
+          fechaIngresoOficial: x.fechaIngresoOficial === true,
         },
       ];
     }),
@@ -153,5 +155,51 @@ export async function escribirImportacion(params: {
     marcacionesBorradas: borradas,
     trabajadoresCreados: trabajadores.filter((t) => t.nuevo).length,
     trabajadoresActualizados: trabajadores.filter((t) => !t.nuevo).length,
+  };
+}
+
+// ---------------- Nómina de trabajadores (exportTrab de ctrlit) ----------------
+
+/** Todos los trabajadores guardados, con sus datos completos, para comparar con la nómina. */
+export async function cargarFichasGuardadas(): Promise<Map<string, Record<string, unknown>>> {
+  const snap = await getDocs(collection(db(), COL.trabajadores));
+  return new Map(snap.docs.map((d) => [d.id, d.data()]));
+}
+
+/** Crea o actualiza (con merge) los trabajadores de la nómina, en lotes, con su registro de auditoría. */
+export async function escribirNomina(params: {
+  cambios: CambioFicha[];
+  usuario: { uid: string; nombre: string };
+  detalleAuditoria: string;
+  datosAuditoria: Record<string, unknown>;
+  alAvanzar?: (hechas: number, total: number) => void;
+}): Promise<{ creados: number; actualizados: number }> {
+  const base = db();
+  type Op = (b: ReturnType<typeof writeBatch>) => void;
+  const ops: Op[] = params.cambios.map((c) => {
+    const ref = doc(base, COL.trabajadores, c.rut);
+    const datos = { ...c.datos, actualizadoEn: serverTimestamp() };
+    return (b) => (c.nuevo ? b.set(ref, datos) : b.set(ref, datos, { merge: true }));
+  });
+  ops.push((b) =>
+    b.set(doc(collection(base, COL.auditoria)), {
+      accion: "importar",
+      uid: params.usuario.uid,
+      usuarioNombre: params.usuario.nombre,
+      fecha: serverTimestamp(),
+      detalle: params.detalleAuditoria,
+      datos: params.datosAuditoria,
+    }),
+  );
+  const total = ops.length;
+  for (let i = 0; i < total; i += MAX_OPS_LOTE) {
+    const lote = writeBatch(base);
+    ops.slice(i, i + MAX_OPS_LOTE).forEach((op) => op(lote));
+    await lote.commit();
+    params.alAvanzar?.(Math.min(i + MAX_OPS_LOTE, total), total);
+  }
+  return {
+    creados: params.cambios.filter((c) => c.nuevo).length,
+    actualizados: params.cambios.filter((c) => !c.nuevo).length,
   };
 }
