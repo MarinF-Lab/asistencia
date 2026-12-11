@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import Link from "next/link";
 import { ChevronRight, Loader2, Search } from "lucide-react";
 import { FiltroIngreso, type RangoIngreso } from "@/components/comunes/filtro-ingreso";
+import { SelectorMultiple } from "@/components/comunes/selector-multiple";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Input } from "@/components/ui/input";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -58,6 +59,7 @@ export function PantallaTrabajadores() {
 }
 
 function Listado() {
+  const { usuario } = useSesion();
   const hoy = hoyISO();
   const desde = `${hoy.slice(0, 7)}-01`;
   const { filas, datos, error, cargando } = usePeriodo(desde, hoy);
@@ -65,21 +67,30 @@ function Listado() {
   const [filtro, setFiltro] = useState<FiltroActivo>("activos");
   const [orden, setOrden] = useState<Orden>("nombre");
   const [ingreso, setIngreso] = useState<RangoIngreso>({ desde: "", hasta: "" });
+  const [supervisores, setSupervisores] = useState<string[]>([]);
 
   const porRut = useMemo(() => new Map(filas.map((f) => [f.trabajador.rut, f])), [filas]);
+  const opcionesSupervisor = useMemo(
+    () =>
+      [...new Set((datos?.trabajadores ?? []).map((t) => t.supervisor).filter(Boolean))]
+        .sort((a, b) => a.localeCompare(b, "es"))
+        .map((s) => ({ valor: s, etiqueta: s })),
+    [datos],
+  );
   const lista = useMemo(() => {
     const q = busqueda.trim().toUpperCase();
     return (datos?.trabajadores ?? [])
       .filter((t) => (filtro === "todos" ? true : filtro === "activos" ? t.activo : !t.activo))
       .filter((t) => !q || t.nombre.includes(q) || t.rut.includes(q) || t.supervisor.includes(q))
       .filter((t) => pasaIngreso(t.fechaIngreso, ingreso.desde, ingreso.hasta))
+      .filter((t) => supervisores.length === 0 || supervisores.includes(t.supervisor))
       .sort((a, b) => {
         const porNombre = a.nombre.localeCompare(b.nombre, "es");
         if (orden === "ingreso-reciente") return b.fechaIngreso.localeCompare(a.fechaIngreso) || porNombre;
         if (orden === "ingreso-antiguo") return a.fechaIngreso.localeCompare(b.fechaIngreso) || porNombre;
         return porNombre;
       });
-  }, [datos, busqueda, filtro, orden, ingreso]);
+  }, [datos, busqueda, filtro, orden, ingreso, supervisores]);
 
   return (
     <div className="space-y-4">
@@ -110,6 +121,16 @@ function Listado() {
             </button>
           ))}
         </div>
+        {usuario?.rol !== "supervisor" && (
+          <SelectorMultiple
+            etiqueta="Supervisor"
+            ocultarEtiqueta
+            className="w-full sm:w-56"
+            opciones={opcionesSupervisor}
+            seleccion={supervisores}
+            onChange={setSupervisores}
+          />
+        )}
         <FiltroIngreso valor={ingreso} onChange={setIngreso} />
         <label className="flex items-center gap-2 text-sm text-muted-foreground">
           Ordenar por

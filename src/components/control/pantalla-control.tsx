@@ -74,6 +74,7 @@ export function PantallaControl() {
   const [pdfAbierto, setPdfAbierto] = useState(false);
   const [personal, setPersonal] = useState<string[]>(leerPersonal);
   const [ingreso, setIngreso] = useState<RangoIngreso>({ desde: "", hasta: "" });
+  const [supervisores, setSupervisores] = useState<string[]>([]);
   function cambiarPersonal(ruts: string[]) {
     setPersonal(ruts);
     try {
@@ -155,6 +156,13 @@ export function PantallaControl() {
         .map((t) => ({ valor: t.rut, etiqueta: t.nombre, detalle: `${formatearRut(t.rut)} · ${t.supervisor}` })),
     [filas],
   );
+  const opcionesSupervisor = useMemo(
+    () =>
+      [...new Set(filas.map((f) => f.trabajador.supervisor).filter(Boolean))]
+        .sort((a, b) => a.localeCompare(b, "es"))
+        .map((s) => ({ valor: s, etiqueta: s })),
+    [filas],
+  );
   // Solo cuentan los elegidos que tienen datos este mes (la lista se recuerda entre meses).
   const personalDelMes = useMemo(() => {
     const presentes = new Set(filas.map((f) => f.trabajador.rut));
@@ -164,15 +172,18 @@ export function PantallaControl() {
   const visibles = useMemo(() => {
     const q = busqueda.trim().toUpperCase();
     const elegidos = new Set(personal);
+    const sups = new Set(supervisores);
     return filas.filter(
       ({ trabajador: t }) =>
         (elegidos.size === 0 || elegidos.has(t.rut)) &&
+        (sups.size === 0 || sups.has(t.supervisor)) &&
         pasaIngreso(t.fechaIngreso, ingreso.desde, ingreso.hasta) &&
         (!q || t.nombre.includes(q) || t.rut.includes(q)),
     );
-  }, [filas, busqueda, personal, ingreso]);
+  }, [filas, busqueda, personal, ingreso, supervisores]);
 
   const filtrosTexto = [
+    ...(supervisores.length ? [`Supervisor: ${supervisores.join(", ")}`] : []),
     ...(personal.length ? [`Personal seleccionado: ${visibles.length} trabajadores`] : []),
     ...(describirIngreso(ingreso.desde, ingreso.hasta) ? [describirIngreso(ingreso.desde, ingreso.hasta)!] : []),
   ];
@@ -220,6 +231,16 @@ export function PantallaControl() {
           seleccion={personal}
           onChange={cambiarPersonal}
         />
+        {usuario?.rol !== "supervisor" && (
+          <SelectorMultiple
+            etiqueta="Supervisor"
+            ocultarEtiqueta
+            className="w-full sm:w-56"
+            opciones={opcionesSupervisor}
+            seleccion={supervisores}
+            onChange={setSupervisores}
+          />
+        )}
         <FiltroIngreso valor={ingreso} onChange={setIngreso} />
         {cargando && <Loader2 className="size-4 animate-spin text-muted-foreground" aria-label="Cargando" />}
         <div className="flex flex-wrap items-center gap-2 sm:ml-auto">
