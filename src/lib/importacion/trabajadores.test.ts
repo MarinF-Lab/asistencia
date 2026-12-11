@@ -66,10 +66,15 @@ describe("interpretarNomina", () => {
     expect(r.fichas[0]).toMatchObject({
       rut: "11111111-1", nombre: "ANA SOTO ROJAS", fechaIngreso: "2024-03-15", especialidad: "SOLDADOR", tipoCosto: "DIRECTO",
       supervisor: "JUAN PÉREZ", email: "a@b.cl", estadoCivil: "Soltera", sexo: "F", fechaNacimiento: "1990-02-01",
-      domicilio: "Calle 1", comuna: "Talca",
+      domicilio: "Calle 1", comuna: "Talca", area: "FUNDO",
     });
     // Las columnas no pedidas (banco, cuenta, salud…) no se guardan.
-    expect(Object.keys(cambiosNomina(r.fichas, new Map()).cambios[0].datos)).not.toContain("banco");
+    const nuevo = cambiosNomina(r.fichas, new Map()).cambios[0].datos;
+    expect(nuevo.area).toBe("FUNDO");
+    expect(Object.keys(nuevo)).not.toContain("banco");
+    // En un trabajador existente, el área cambia si la planilla trae otra.
+    const r2 = cambiosNomina(r.fichas, new Map([["11111111-1", { ...nuevo, area: "TRANSVERSAL" }]]));
+    expect(r2.cambios[0].diferencias).toEqual([{ campo: "Área", antes: "TRANSVERSAL", despues: "FUNDO" }]);
   });
 
   it("lee un CSV con punto y coma", () => {
@@ -83,7 +88,7 @@ describe("interpretarNomina", () => {
 describe("cambiosNomina", () => {
   const ficha = () => interpretarNomina([ENC, fila()]).fichas;
 
-  it("crea trabajadores nuevos con área vacía e ingreso oficial", () => {
+  it("crea trabajadores nuevos con ingreso oficial (sin columna Área, el área queda vacía)", () => {
     const r = cambiosNomina(ficha(), new Map());
     expect(r.cambios[0]).toMatchObject({ nuevo: true });
     expect(r.cambios[0].datos).toMatchObject({ area: "", activo: true, fechaIngreso: "2024-03-15", fechaIngresoOficial: true, ultimaMarcacion: "2024-03-15" });

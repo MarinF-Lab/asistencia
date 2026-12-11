@@ -20,6 +20,7 @@ export interface FichaImportada {
   especialidad: string;
   tipoCosto: string;
   supervisor: string;
+  area: string;
   email: string;
   estadoCivil: string;
   sexo: string;
@@ -40,6 +41,7 @@ type Campo =
   | "especialidad"
   | "tipoCosto"
   | "supervisor"
+  | "area"
   | "rut"
   | "nombres"
   | "primerApellido"
@@ -57,6 +59,7 @@ const ENCABEZADOS: Record<Campo, string[]> = {
   especialidad: ["especialidad"],
   tipoCosto: ["tipo de costo", "tipo costo"],
   supervisor: ["supervisor"],
+  area: ["area"],
   rut: ["rut"],
   nombres: ["nombre", "nombres"],
   primerApellido: ["primer apellido", "apellido paterno"],
@@ -168,6 +171,7 @@ export function interpretarNomina(celdas: unknown[][]): ResultadoNomina {
       especialidad: texto(r, "especialidad"),
       tipoCosto: texto(r, "tipoCosto"),
       supervisor: texto(r, "supervisor").toUpperCase(),
+      area: texto(r, "area"),
       email: texto(r, "email").toLowerCase(),
       estadoCivil: texto(r, "estadoCivil"),
       sexo: texto(r, "sexo"),
@@ -189,6 +193,7 @@ export const CAMPOS_FICHA = {
   especialidad: "Especialidad",
   tipoCosto: "Tipo de costo",
   supervisor: "Supervisor",
+  area: "Área",
   email: "Email",
   estadoCivil: "Estado civil",
   sexo: "Sexo",
@@ -210,9 +215,9 @@ export interface CambioFicha {
 const AUXILIARES = ["nombres", "primerApellido", "segundoApellido"] as const;
 
 /**
- * Compara la nómina con lo guardado. Un trabajador nuevo se crea con área vacía (la completa la
- * próxima importación de asistencias). Los que no vienen en el archivo no se tocan. Un valor vacío
- * en el archivo no borra el guardado.
+ * Compara la nómina con lo guardado. El área se toma de la planilla (si no viene, un trabajador nuevo
+ * queda sin área hasta la próxima importación de asistencias). Los que no vienen en el archivo no se
+ * tocan. Un valor vacío en el archivo no borra el guardado.
  */
 export function cambiosNomina(fichas: FichaImportada[], guardados: Map<string, Record<string, unknown>>): {
   cambios: CambioFicha[];
@@ -233,7 +238,6 @@ export function cambiosNomina(fichas: FichaImportada[], guardados: Map<string, R
       const datos = {
         rut: f.rut,
         codigo: "",
-        area: "",
         turno: null,
         contrato: "",
         rutEmpleador: null,

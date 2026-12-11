@@ -123,12 +123,13 @@ export function RevisionNomina({
           {nuevos.length === 0 ? (
             <Vacio texto="No hay trabajadores nuevos." />
           ) : (
-            <TablaSimple cabeceras={["RUT", "Nombre", "Ingreso", "Supervisor", "Especialidad"]} total={nuevos.length}>
+            <TablaSimple cabeceras={["RUT", "Nombre", "Ingreso", "Área", "Supervisor", "Especialidad"]} total={nuevos.length}>
               {nuevos.slice(0, MAX).map((c) => (
                 <TableRow key={c.rut}>
                   <TableCell className="whitespace-nowrap">{formatearRut(c.rut)}</TableCell>
                   <TableCell className="max-w-64 truncate">{c.nombre}</TableCell>
                   <TableCell className="whitespace-nowrap tabular-nums">{formatearFecha(c.datos.fechaIngreso as string)}</TableCell>
+                  <TableCell className="max-w-40 truncate">{String(c.datos.area || "—")}</TableCell>
                   <TableCell className="max-w-48 truncate">{String(c.datos.supervisor ?? "")}</TableCell>
                   <TableCell className="max-w-48 truncate">{String(c.datos.especialidad ?? "")}</TableCell>
                 </TableRow>
