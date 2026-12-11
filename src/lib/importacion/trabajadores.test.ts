@@ -47,6 +47,31 @@ describe("interpretarNomina", () => {
     ]);
   });
 
+  it("lee el formato real de ctrlit: títulos, grupos de columnas y muchas columnas que no se usan", () => {
+    const enc = [
+      "N°", "Contrato", "Fecha Ingreso", "Fecha Expiración", "Motivo de la Expiración", "Especialidad", "Cargo", "Código",
+      "Tipo De Costo", "Supervisor", "Código Centro De Costo", "Descripción Del Centro de Costo", "RUT", "Nombre",
+      "Primer Apellido", "Segundo Apellido", "Email De Contacto", "Estado Civil", "Sexo", "Fecha Nacimiento", "Domicilio",
+      "Comuna", "Ciudad", "Región", "Teléfono Fijo", "Tel. Celular", "Alergias", "Banco", "N° Cuenta", "Área",
+    ];
+    const datos = [
+      1, "INDEFINIDO", "15/03/2024", null, null, "SOLDADOR", "MAESTRO", "A1", "DIRECTO", "Juan Pérez", "CC1", "OBRA",
+      "11.111.111-1", "Ana", "Soto", "Rojas", "a@b.cl", "Soltera", "F", "01/02/1990", "Calle 1", "Talca", "Talca",
+      "Maule", "", "", "NO", "BANCO X", "123", "FUNDO",
+    ];
+    const celdas = [[], [null, "FICHA TIPO"], [null, "INGRESO MASIVO"], [null, "LUGAR DE TRABAJO", null, "INFORMACIÓN BÁSICA PERSONAL"], enc, datos];
+    expect(esNominaTrabajadores(celdas)).toBe(true);
+    const r = interpretarNomina(celdas);
+    expect(r.errores).toEqual([]);
+    expect(r.fichas[0]).toMatchObject({
+      rut: "11111111-1", nombre: "ANA SOTO ROJAS", fechaIngreso: "2024-03-15", especialidad: "SOLDADOR", tipoCosto: "DIRECTO",
+      supervisor: "JUAN PÉREZ", email: "a@b.cl", estadoCivil: "Soltera", sexo: "F", fechaNacimiento: "1990-02-01",
+      domicilio: "Calle 1", comuna: "Talca",
+    });
+    // Las columnas no pedidas (banco, cuenta, salud…) no se guardan.
+    expect(Object.keys(cambiosNomina(r.fichas, new Map()).cambios[0].datos)).not.toContain("banco");
+  });
+
   it("lee un CSV con punto y coma", () => {
     const csv = [ENC.join(";"), fila().join(";")].join("\n");
     const libro = read(csv, { type: "string", raw: true });
