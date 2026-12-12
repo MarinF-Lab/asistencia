@@ -42,6 +42,14 @@ export interface GrupoConsulta {
 
 const pasa = <T>(lista: T[], valor: T) => lista.length === 0 || lista.includes(valor);
 
+/** Estados que indican un problema de asistencia (los días justificados no cuentan). */
+export const ESTADOS_PROBLEMA = ["Falta entrada", "Falta salida", "Ausente"] as const;
+
+/** true si el trabajador tiene al menos un día con falta de marcación o ausencia en el período. */
+export function tieneProblemas(fila: Pick<FilaTrabajador, "totales">): boolean {
+  return ESTADOS_PROBLEMA.some((e) => fila.totales[e] > 0);
+}
+
 /** true si la fecha de ingreso está dentro del rango (los extremos vacíos no limitan). */
 export function pasaIngreso(fechaIngreso: FechaISO, desde?: FechaISO | "", hasta?: FechaISO | ""): boolean {
   return (!desde || fechaIngreso >= desde) && (!hasta || fechaIngreso <= hasta);

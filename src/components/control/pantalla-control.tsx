@@ -12,9 +12,10 @@ import { tablaControl } from "@/lib/exportar/tablas";
 import { Leyenda, VISUAL_ESTADO } from "@/components/estados/estado-visual";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { useSesion } from "@/lib/auth/sesion";
-import { describirIngreso, pasaIngreso } from "@/lib/consulta/filtros";
+import { describirIngreso, pasaIngreso, tieneProblemas } from "@/lib/consulta/filtros";
 import { cargarPeriodo, mensajeErrorCarga, type DatosPeriodo } from "@/lib/datos/periodo";
 import {
   calcularPeriodo,
@@ -75,6 +76,7 @@ export function PantallaControl() {
   const [personal, setPersonal] = useState<string[]>(leerPersonal);
   const [ingreso, setIngreso] = useState<RangoIngreso>({ desde: "", hasta: "" });
   const [supervisores, setSupervisores] = useState<string[]>([]);
+  const [soloProblemas, setSoloProblemas] = useState(false);
   function cambiarPersonal(ruts: string[]) {
     setPersonal(ruts);
     try {
@@ -173,16 +175,20 @@ export function PantallaControl() {
     const q = busqueda.trim().toUpperCase();
     const elegidos = new Set(personal);
     const sups = new Set(supervisores);
-    return filas.filter(
-      ({ trabajador: t }) =>
+    return filas.filter((fila) => {
+      const t = fila.trabajador;
+      return (
         (elegidos.size === 0 || elegidos.has(t.rut)) &&
         (sups.size === 0 || sups.has(t.supervisor)) &&
         pasaIngreso(t.fechaIngreso, ingreso.desde, ingreso.hasta) &&
-        (!q || t.nombre.includes(q) || t.rut.includes(q)),
-    );
-  }, [filas, busqueda, personal, ingreso, supervisores]);
+        (!q || t.nombre.includes(q) || t.rut.includes(q)) &&
+        (!soloProblemas || tieneProblemas(fila))
+      );
+    });
+  }, [filas, busqueda, personal, ingreso, supervisores, soloProblemas]);
 
   const filtrosTexto = [
+    ...(soloProblemas ? ["Solo trabajadores con faltas de marcación o ausencias"] : []),
     ...(supervisores.length ? [`Supervisor: ${supervisores.join(", ")}`] : []),
     ...(personal.length ? [`Personal seleccionado: ${visibles.length} trabajadores`] : []),
     ...(describirIngreso(ingreso.desde, ingreso.hasta) ? [describirIngreso(ingreso.desde, ingreso.hasta)!] : []),
@@ -242,6 +248,13 @@ export function PantallaControl() {
           />
         )}
         <FiltroIngreso valor={ingreso} onChange={setIngreso} />
+        <label
+          className="flex h-9 cursor-pointer items-center gap-2 rounded-lg border px-2.5 text-sm"
+          title="Oculta a quienes tienen todo el mes correcto y deja solo a quienes les falta marcar entrada o salida, o están ausentes"
+        >
+          <Checkbox checked={soloProblemas} onCheckedChange={(v) => setSoloProblemas(v === true)} />
+          Solo con problemas
+        </label>
         {cargando && <Loader2 className="size-4 animate-spin text-muted-foreground" aria-label="Cargando" />}
         <div className="flex flex-wrap items-center gap-2 sm:ml-auto">
           <Button

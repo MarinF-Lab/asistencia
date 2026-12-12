@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { calcularPeriodo, type TrabajadorEstado } from "@/lib/estados/estados";
-import { armarConsulta, describirIngreso, opcionesFiltros, pasaIngreso } from "./filtros";
+import { armarConsulta, describirIngreso, opcionesFiltros, pasaIngreso, tieneProblemas } from "./filtros";
 
 const t = (rut: string, sup: string, area: string): TrabajadorEstado => ({
   rut, nombre: `N ${rut}`, area, supervisor: sup, fechaIngreso: "2026-11-01", fechaBaja: null, activo: true, ultimaMarcacion: "2026-11-20",
@@ -62,5 +62,16 @@ describe("filtro por fecha de ingreso", () => {
     expect(armarConsulta(filas, { ...base, ingresoHasta: "2026-11-01" }).length).toBeGreaterThan(0);
     expect(describirIngreso("2026-11-01", "")).toBe("Ingreso: desde 01/11/2026");
     expect(describirIngreso("", "")).toBeNull();
+  });
+});
+
+describe("solo con problemas", () => {
+  const conTotales = (t: Partial<Record<string, number>>) =>
+    ({ totales: { Presente: 0, "Falta entrada": 0, "Falta salida": 0, Ausente: 0, Justificado: 0, ...t } }) as Parameters<typeof tieneProblemas>[0];
+  it("solo cuenta faltas de marcación y ausencias; lo justificado está bien", () => {
+    expect(tieneProblemas(conTotales({ Presente: 20, Justificado: 2 }))).toBe(false);
+    expect(tieneProblemas(conTotales({ Presente: 20, "Falta salida": 1 }))).toBe(true);
+    expect(tieneProblemas(conTotales({ "Falta entrada": 1 }))).toBe(true);
+    expect(tieneProblemas(conTotales({ Ausente: 3 }))).toBe(true);
   });
 });
