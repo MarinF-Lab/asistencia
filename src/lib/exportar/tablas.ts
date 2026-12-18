@@ -2,7 +2,7 @@
  * Arma las tablas que se exportan (Excel y PDF usan exactamente las mismas filas).
  * Módulo puro, sin SheetJS ni jsPDF.
  */
-import { ESTADOS_TOTALES, formatearHoras, type FilaTrabajador } from "@/lib/estados/estados";
+import { COLUMNAS_TOTALES, ESTADOS_TOTALES, formatearHoras, totalColumna, type FilaTrabajador } from "@/lib/estados/estados";
 import { diaCorto, formatearFecha } from "@/lib/modelo/fechas";
 import { formatearRut } from "@/lib/modelo/rut";
 import type { Estado, FechaISO } from "@/lib/modelo/tipos";
@@ -92,8 +92,9 @@ export function tablaControl(
       minutos += d.minutos ?? 0;
     }
     const datosFijos = [...(conRut ? [formatearRut(t.rut)] : []), t.nombre, ...(conAreaSup ? [t.area, t.supervisor] : [])];
-    filas.push([...datosFijos, ...enRango.map((d) => d.estado), ...ESTADOS_TOTALES.map((e) => totales[e]), { minutos }]);
-    estados.push([...datosFijos.map(() => null), ...enRango.map((d) => d.estado), ...ESTADOS_TOTALES.map(() => null), null]);
+    const resumen = COLUMNAS_TOTALES.map((c) => totalColumna(totales, c));
+    filas.push([...datosFijos, ...enRango.map((d) => d.estado), ...resumen, { minutos }]);
+    estados.push([...datosFijos.map(() => null), ...enRango.map((d) => d.estado), ...resumen.map(() => null), null]);
   }
 
   return {
@@ -105,8 +106,8 @@ export function tablaControl(
         : ["Todos los trabajadores visibles"]),
       `Generado: ${params.generado}`,
     ],
-    encabezado: [...fijas, ...fechas.map((f) => f.slice(8)), ...ESTADOS_TOTALES, "Horas"],
-    encabezado2: [...fijas.map(() => ""), ...fechas.map(diaCorto), ...ESTADOS_TOTALES.map(() => ""), ""],
+    encabezado: [...fijas, ...fechas.map((f) => f.slice(8)), ...COLUMNAS_TOTALES.map((c) => c.titulo), "Horas"],
+    encabezado2: [...fijas.map(() => ""), ...fechas.map(diaCorto), ...COLUMNAS_TOTALES.map(() => ""), ""],
     filas,
     estados,
     columnasFijas: fijas.length,

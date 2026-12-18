@@ -20,8 +20,9 @@ import { describirFiltrosControl, filtrarControl, opcionesFiltros, type FiltrosC
 import { cargarPeriodo, mensajeErrorCarga, type DatosPeriodo } from "@/lib/datos/periodo";
 import {
   calcularPeriodo,
-  ESTADOS_TOTALES,
+  COLUMNAS_TOTALES,
   formatearHoras,
+  totalColumna,
   type DiaTrabajador,
   type TrabajadorEstado,
 } from "@/lib/estados/estados";
@@ -30,14 +31,6 @@ import { formatearRut } from "@/lib/modelo/rut";
 import { cn } from "@/lib/utils";
 
 const MESES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
-const CODIGO_TOTAL: Record<(typeof ESTADOS_TOTALES)[number], string> = {
-  Presente: "P",
-  "Falta entrada": "FE",
-  "Falta salida": "FS",
-  Ausente: "A",
-  Justificado: "J",
-};
-
 const CLAVE_AREA_SUP = "asistencia.control.areaSupervisor";
 const CLAVE_PERSONAL = "asistencia.control.personal";
 
@@ -360,13 +353,13 @@ export function PantallaControl() {
                     </th>
                   );
                 })}
-                {ESTADOS_TOTALES.map((e) => (
+                {COLUMNAS_TOTALES.map((c) => (
                   <th
-                    key={e}
-                    title={e}
+                    key={c.codigo}
+                    title={c.ayuda}
                     className="sticky top-0 z-10 w-9 min-w-9 border-b border-l bg-muted px-1 text-center font-semibold"
                   >
-                    {CODIGO_TOTAL[e]}
+                    {c.codigo}
                   </th>
                 ))}
                 <th className="sticky top-0 z-10 w-14 min-w-14 border-b bg-muted px-1 text-center font-semibold" title="Horas trabajadas">
@@ -413,9 +406,9 @@ export function PantallaControl() {
                       </td>
                     );
                   })}
-                  {ESTADOS_TOTALES.map((e) => (
-                    <td key={e} className="border-b border-l text-center tabular-nums">
-                      {totales[e] || <span className="text-muted-foreground/50">0</span>}
+                  {COLUMNAS_TOTALES.map((c) => (
+                    <td key={c.codigo} className="border-b border-l text-center tabular-nums">
+                      {totalColumna(totales, c) || <span className="text-muted-foreground/50">0</span>}
                     </td>
                   ))}
                   <td className="border-b px-1 text-center tabular-nums">{formatearHoras(minutosTotales)}</td>

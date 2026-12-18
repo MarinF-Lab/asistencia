@@ -26,8 +26,10 @@ describe("tablaControl", () => {
     expect(tb.encabezado.slice(0, 7)).toEqual(["RUT", "Nombre", "Área", "Supervisor", "02", "03", "04"]);
     expect(tb.encabezado2?.slice(4, 7)).toEqual(["Lun", "Mar", "Mié"]);
     expect(tb.filas[0].slice(0, 7)).toEqual(["17.717.808-K", "ALEXIS VALLEJOS", "FUNDO", "SUP A", "Presente", "Ausente", "Justificado"]);
-    expect(tb.filas[0].slice(7, 12)).toEqual([1, 0, 0, 1, 1]);
-    expect(textoCelda(tb.filas[0][12])).toBe("9:32");
+    // Presentes, Medias, Ausentes (los justificados no se cuentan) y horas.
+    expect(tb.encabezado.slice(7)).toEqual(["Presentes", "Medias", "Ausentes", "Horas"]);
+    expect(tb.filas[0].slice(7, 10)).toEqual([1, 0, 1]);
+    expect(textoCelda(tb.filas[0][10])).toBe("9:32");
     expect(tb.nombreArchivo).toBe("control_2026-11");
   });
 });
@@ -48,9 +50,9 @@ describe("tablaControl con opciones", () => {
     expect(tb.encabezado.slice(0, 3)).toEqual(["Nombre", "03", "04"]);
     expect(tb.columnasFijas).toBe(1);
     expect(tb.filas[0].slice(0, 3)).toEqual(["ALEXIS VALLEJOS", "Ausente", "Justificado"]);
-    // Totales solo del 03 y 04: Ausente 1, Justificado 1, Presente 0; horas 0.
-    expect(tb.filas[0].slice(3, 8)).toEqual([0, 0, 0, 1, 1]);
-    expect(textoCelda(tb.filas[0][8])).toBe("0:00");
+    // Totales solo del 03 y 04: Presentes 0, Medias 0, Ausentes 1; horas 0.
+    expect(tb.filas[0].slice(3, 6)).toEqual([0, 0, 1]);
+    expect(textoCelda(tb.filas[0][6])).toBe("0:00");
     expect(tb.estados?.[0]).toHaveLength(tb.encabezado.length);
     expect(tb.nombreArchivo).toBe("control_2026-11-03_2026-11-04");
   });
@@ -71,7 +73,7 @@ describe("disponerMatriz (tamaño del PDF)", () => {
   const enc = (fijas: string[], dias: number) => [
     ...fijas,
     ...Array.from({ length: dias }, (_, i) => String(i + 1)),
-    "Presente", "Falta entrada", "Falta salida", "Ausente", "Justificado", "Horas",
+    "Presentes", "Medias", "Ausentes", "Horas",
   ];
   it("una semana con todas las columnas usa letra grande", () => {
     const d = disponerMatriz(enc(["RUT", "Nombre", "Área", "Supervisor"], 7), 4);
@@ -98,6 +100,6 @@ describe("libroExcel", () => {
     expect(aoa[0][0]).toBe("Control de asistencia — noviembre 2026");
     const iEnc = aoa.findIndex((r) => r[0] === "RUT");
     expect(aoa[iEnc + 2].slice(0, 5)).toEqual(["17.717.808-K", "ALEXIS VALLEJOS", "FUNDO", "SUP A", "Presente"]);
-    expect(aoa[iEnc + 2][12]).toBe("9:32");
+    expect(aoa[iEnc + 2][10]).toBe("9:32");
   });
 });
