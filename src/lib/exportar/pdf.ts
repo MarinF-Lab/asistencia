@@ -14,6 +14,9 @@ const COLOR: Record<Estado, { fondo: [number, number, number]; texto: [number, n
   Justificado: { fondo: [139, 92, 246], texto: [255, 255, 255], codigo: "J" },
 };
 
+/** Violeta del borde del día de ingreso (igual que en pantalla). */
+const COLOR_INGRESO: [number, number, number] = [124, 58, 237];
+
 const CODIGO_TOTAL: Record<string, string> = Object.fromEntries(COLUMNAS_TOTALES.map((c) => [c.titulo, c.codigo]));
 
 /** Ancho (mm) de las columnas fijas de la matriz con letra de 9 pt; se escala con la letra. */
@@ -178,6 +181,15 @@ export async function generarPdf(t: TablaExportable, modo: ModoPdf): Promise<Arr
         d.cell.styles.fontStyle = "bold";
       }
     },
+    // Día de ingreso: borde violeta grueso alrededor de la celda.
+    didDrawCell: (d) => {
+      if (d.section !== "body" || !t.ingreso?.[d.row.index]?.[d.column.index]) return;
+      doc.setDrawColor(...COLOR_INGRESO);
+      doc.setLineWidth(0.7);
+      doc.rect(d.cell.x + 0.35, d.cell.y + 0.35, d.cell.width - 0.7, d.cell.height - 0.7, "S");
+      doc.setDrawColor(0);
+      doc.setLineWidth(0.1);
+    },
     didDrawPage: () => {
       const pag = doc.getCurrentPageInfo().pageNumber;
       doc.setFontSize(8);
@@ -187,6 +199,7 @@ export async function generarPdf(t: TablaExportable, modo: ModoPdf): Promise<Arr
     },
   });
 
+  const hayIngreso = !!t.ingreso?.some((f) => f.some(Boolean));
   if (matriz) {
     let y = (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 6;
     if (y > doc.internal.pageSize.getHeight() - 14) {
@@ -197,10 +210,11 @@ export async function generarPdf(t: TablaExportable, modo: ModoPdf): Promise<Arr
     let x = MARGEN;
     const leyenda = [
       ...Object.entries(COLOR).map(([estado, c]) => ({ texto: `${c.codigo} = ${estado}`, fondo: c.fondo as [number, number, number] | null })),
-      { texto: "Totales: P, FE, FS, A, J = días por estado; Horas = horas trabajadas", fondo: null },
-    ];
+      ...(hayIngreso ? [{ texto: "Día de ingreso", fondo: null, borde: true }] : []),
+      { texto: "Totales: P = presentes, M = medias (falta entrada o salida), A = ausentes; Horas = horas trabajadas", fondo: null },
+    ] as { texto: string; fondo: [number, number, number] | null; borde?: boolean }[];
     for (const l of leyenda) {
-      const w = doc.getTextWidth(l.texto) + (l.fondo ? 6 : 0) + 6;
+      const w = doc.getTextWidth(l.texto) + (l.fondo || l.borde ? 6 : 0) + 6;
       if (x + w > ancho - MARGEN) {
         x = MARGEN;
         y += 5;
@@ -208,6 +222,13 @@ export async function generarPdf(t: TablaExportable, modo: ModoPdf): Promise<Arr
       if (l.fondo) {
         doc.setFillColor(...l.fondo);
         doc.rect(x, y - 3, 4, 4, "F");
+        doc.text(l.texto, x + 5.5, y);
+      } else if (l.borde) {
+        doc.setDrawColor(...COLOR_INGRESO);
+        doc.setLineWidth(0.7);
+        doc.rect(x + 0.35, y - 2.65, 3.3, 3.3, "S");
+        doc.setDrawColor(0);
+        doc.setLineWidth(0.1);
         doc.text(l.texto, x + 5.5, y);
       } else doc.text(l.texto, x, y);
       x += w;

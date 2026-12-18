@@ -5,10 +5,13 @@ import { esHoras, esPesos, textoCelda, type TablaExportable } from "./tablas";
 function hoja(t: TablaExportable): WorkSheet {
   const filasCabecera = [[t.titulo], ...t.subtitulo.map((s) => [s]), []];
   const enc = [t.encabezado, ...(t.encabezado2 ? [t.encabezado2] : [])];
-  const cuerpo = t.filas.map((fila) =>
-    fila.map((c): CellObject | string | number | null =>
-      // Horas como tiempo de Excel (fracción de día) para que se puedan sumar.
-      esHoras(c)
+  const cuerpo = t.filas.map((fila, i) =>
+    fila.map((c, j): CellObject | string | number | null =>
+      // El día de ingreso se indica en el texto de la celda (Excel no lleva colores).
+      t.ingreso?.[i]?.[j]
+        ? `${typeof c === "string" && c ? `${c} · ` : ""}Ingreso`
+        : // Horas como tiempo de Excel (fracción de día) para que se puedan sumar.
+          esHoras(c)
         ? { t: "n", v: c.minutos / 1440, z: "[h]:mm" }
         : esPesos(c)
           ? { t: "n", v: c.pesos, z: '"$" #,##0' }
