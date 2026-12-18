@@ -280,6 +280,7 @@ export function PantallaControl() {
                 mesTexto: `${MESES[numMes - 1]} ${anio}`,
                 busqueda: busqueda.trim(),
                 filtrosTexto,
+                marcarIngreso,
                 generado: marcaGenerado(usuario?.nombre ?? ""),
               })
             }
@@ -439,6 +440,7 @@ export function PantallaControl() {
                   mesTexto: `${MESES[numMes - 1]} ${anio}`,
                   busqueda: busqueda.trim(),
                   filtrosTexto,
+                  marcarIngreso,
                   generado: marcaGenerado(usuario?.nombre ?? ""),
                   ...opciones,
                 }),

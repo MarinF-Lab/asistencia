@@ -103,3 +103,34 @@ describe("libroExcel", () => {
     expect(aoa[iEnc + 2][10]).toBe("9:32");
   });
 });
+
+describe("día de ingreso en la exportación", () => {
+  const conIngreso = calcularPeriodo({
+    desde: "2026-11-02",
+    hasta: "2026-11-04",
+    hoy: "2026-11-20",
+    trabajadores: [{ ...t, fechaIngreso: "2026-11-03" }],
+    marcaciones: [{ rut: t.rut, fecha: "2026-11-03", horaEntrada: "08:00:00", fechaSalida: "2026-11-03", horaSalida: "17:00:00" }],
+    justificaciones: [],
+    feriados: new Map(),
+  });
+  const base = { filas: conIngreso, fechas: rangoFechas("2026-11-02", "2026-11-04"), mesTexto: "noviembre 2026", busqueda: "", generado: "x" };
+
+  it("marca solo la celda del día de ingreso cuando se pide", () => {
+    const tb = tablaControl({ ...base, marcarIngreso: true });
+    const dias = tb.ingreso![0].slice(4, 7);
+    expect(dias).toEqual([false, true, false]);
+    expect(tb.ingreso![0]).toHaveLength(tb.encabezado.length);
+    expect(tablaControl(base).ingreso).toBeUndefined();
+  });
+
+  it("en Excel la celda dice Ingreso y el PDF se genera", async () => {
+    const tb = tablaControl({ ...base, marcarIngreso: true });
+    const aoa = utils.sheet_to_json<string[]>(read(libroExcel(tb)).Sheets["Control"], { header: 1, raw: false, defval: "" });
+    const fila = aoa.find((r) => r[1] === "ALEXIS VALLEJOS")!;
+    expect(fila[5]).toBe("Presente · Ingreso");
+    const { generarPdf } = await import("./pdf");
+    const pdf = await generarPdf(tb, "matriz");
+    expect(new TextDecoder().decode(pdf.slice(0, 5))).toBe("%PDF-");
+  });
+});

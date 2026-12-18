@@ -38,6 +38,8 @@ export interface TablaExportable {
   filas: Celda[][];
   /** Estado de cada celda (para colorear en PDF), alineado con `filas`. */
   estados?: (Estado | null)[][];
+  /** Celdas que corresponden al día de ingreso del trabajador (se marcan), alineado con `filas`. */
+  ingreso?: boolean[][];
   /** Índices de filas que son subtotales (se destacan). */
   subtotales?: number[];
   /** Cantidad de columnas fijas a la izquierda (RUT, Nombre…) antes de los días, en Control. */
@@ -65,6 +67,8 @@ export function tablaControl(
     fechas: FechaISO[];
     mesTexto: string;
     busqueda: string;
+    /** Marcar el día exacto de ingreso de cada trabajador (cuando se filtra por ingreso). */
+    marcarIngreso?: boolean;
     /** Otros filtros aplicados en pantalla (personal elegido, ingreso), ya en texto. */
     filtrosTexto?: string[];
     generado: string;
@@ -80,6 +84,7 @@ export function tablaControl(
   const fijas = [...(conRut ? ["RUT"] : []), "Nombre", ...(conAreaSup ? ["Área", "Supervisor"] : [])];
   const filas: Celda[][] = [];
   const estados: (Estado | null)[][] = [];
+  const ingreso: boolean[][] = [];
 
   for (const { trabajador: t, dias } of params.filas) {
     const enRango = dias.filter((d) => d.fecha >= desde && d.fecha <= hasta);
@@ -95,6 +100,12 @@ export function tablaControl(
     const resumen = COLUMNAS_TOTALES.map((c) => totalColumna(totales, c));
     filas.push([...datosFijos, ...enRango.map((d) => d.estado), ...resumen, { minutos }]);
     estados.push([...datosFijos.map(() => null), ...enRango.map((d) => d.estado), ...resumen.map(() => null), null]);
+    ingreso.push([
+      ...datosFijos.map(() => false),
+      ...enRango.map((d) => !!params.marcarIngreso && d.fecha === t.fechaIngreso),
+      ...resumen.map(() => false),
+      false,
+    ]);
   }
 
   return {
@@ -110,6 +121,7 @@ export function tablaControl(
     encabezado2: [...fijas.map(() => ""), ...fechas.map(diaCorto), ...COLUMNAS_TOTALES.map(() => ""), ""],
     filas,
     estados,
+    ...(params.marcarIngreso ? { ingreso } : {}),
     columnasFijas: fijas.length,
     nombreArchivo: esMesCompleto ? `control_${desde.slice(0, 7)}` : `control_${desde}_${hasta}`,
   };
