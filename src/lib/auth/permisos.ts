@@ -9,7 +9,6 @@ export const NOMBRE_ROL: Record<Rol, string> = {
 export type Seccion =
   | "panel"
   | "control"
-  | "consulta"
   | "justificaciones"
   | "trabajadores"
   | "horasExtras"
@@ -21,7 +20,6 @@ export type Seccion =
 export const ACCESO: Record<Seccion, Rol[]> = {
   panel: ["admin", "supervisor", "consulta"],
   control: ["admin", "supervisor", "consulta"],
-  consulta: ["admin", "supervisor", "consulta"],
   justificaciones: ["admin", "supervisor", "consulta"],
   trabajadores: ["admin", "supervisor", "consulta"],
   horasExtras: ["admin", "supervisor", "consulta"],

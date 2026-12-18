@@ -2,7 +2,6 @@
  * Arma las tablas que se exportan (Excel y PDF usan exactamente las mismas filas).
  * Módulo puro, sin SheetJS ni jsPDF.
  */
-import { describirIngreso, type GrupoConsulta, type Filtros } from "@/lib/consulta/filtros";
 import { ESTADOS_TOTALES, formatearHoras, type FilaTrabajador } from "@/lib/estados/estados";
 import { diaCorto, formatearFecha } from "@/lib/modelo/fechas";
 import { formatearRut } from "@/lib/modelo/rut";
@@ -47,7 +46,7 @@ export interface TablaExportable {
   numericas?: number[];
   /** Ancho en mm de algunas columnas en el PDF de lista (por índice). */
   anchosPdf?: Record<number, number>;
-  /** Nombre de la hoja en Excel (por defecto, Control o Consulta). */
+  /** Nombre de la hoja en Excel (por defecto, Control). */
   nombreHoja?: string;
   nombreArchivo: string;
 }
@@ -126,59 +125,3 @@ export function semanasDelMes(fechas: FechaISO[]): { desde: FechaISO; hasta: Fec
   return semanas;
 }
 
-/** Texto legible de los filtros aplicados en Consulta. */
-export function describirFiltros(f: Filtros, nombres: Map<string, string>): string[] {
-  const lista = (titulo: string, xs: string[]) => (xs.length ? `${titulo}: ${xs.join(", ")}` : null);
-  return [
-    `Período: ${formatearFecha(f.desde)} al ${formatearFecha(f.hasta)}`,
-    lista("Supervisor", f.supervisores),
-    lista("Área", f.areas),
-    lista("Estado", f.estados),
-    lista(
-      "Trabajador",
-      f.ruts.map((r) => nombres.get(r) ?? r),
-    ),
-    describirIngreso(f.ingresoDesde, f.ingresoHasta),
-  ].filter((x): x is string => !!x);
-}
-
-export function tablaConsulta(params: {
-  grupos: GrupoConsulta[];
-  filtros: Filtros;
-  nombres: Map<string, string>;
-  generado: string;
-}): TablaExportable {
-  const filas: Celda[][] = [];
-  const estados: (Estado | null)[][] = [];
-  const subtotales: number[] = [];
-  const hh = (h: string | null) => (h ? h.slice(0, 5) : "");
-  for (const g of params.grupos) {
-    for (const f of g.filas) {
-      filas.push([
-        f.nombre,
-        formatearRut(f.rut),
-        formatearFecha(f.fecha),
-        f.dia,
-        f.estado,
-        f.justificacion,
-        f.observacion,
-        hh(f.entrada),
-        f.salida ? hh(f.salida) + (f.fechaSalida && f.fechaSalida > f.fecha ? " +1" : "") : "",
-        f.minutos === null ? null : { minutos: f.minutos },
-      ]);
-      estados.push([null, null, null, null, f.estado, null, null, null, null, null]);
-    }
-    subtotales.push(filas.length);
-    filas.push([`Subtotal ${g.trabajador.nombre}`, null, null, null, null, null, null, null, null, { minutos: g.minutos }]);
-    estados.push(Array(10).fill(null));
-  }
-  return {
-    titulo: "Consulta de asistencia",
-    subtitulo: [...describirFiltros(params.filtros, params.nombres), `Generado: ${params.generado}`],
-    encabezado: ["Nombre", "RUT", "Fecha", "Día", "Estado", "Justificación", "Observación", "Entrada", "Salida", "Horas"],
-    filas,
-    estados,
-    subtotales,
-    nombreArchivo: `consulta_${params.filtros.desde}_${params.filtros.hasta}`,
-  };
-}

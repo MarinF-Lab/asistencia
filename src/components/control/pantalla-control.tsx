@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import { ChevronLeft, ChevronRight, Columns3, Loader2, Maximize2, Minimize2, Search } from "lucide-react";
 import { toast } from "sonner";
 import { BotonesExportar, exportarArchivo, marcaGenerado } from "@/components/comunes/botones-exportar";
@@ -15,7 +16,7 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { useSesion } from "@/lib/auth/sesion";
-import { describirIngreso, pasaIngreso, tieneProblemas } from "@/lib/consulta/filtros";
+import { describirFiltrosControl, filtrarControl, opcionesFiltros, type FiltrosControl } from "@/lib/control/filtros";
 import { cargarPeriodo, mensajeErrorCarga, type DatosPeriodo } from "@/lib/datos/periodo";
 import {
   calcularPeriodo,
@@ -24,7 +25,7 @@ import {
   type DiaTrabajador,
   type TrabajadorEstado,
 } from "@/lib/estados/estados";
-import { diaCorto, esFinDeSemana, hoyISO, rangoFechas, sumarDias } from "@/lib/modelo/fechas";
+import { diaCorto, esFinDeSemana, formatearFecha, hoyISO, rangoFechas, sumarDias } from "@/lib/modelo/fechas";
 import { formatearRut } from "@/lib/modelo/rut";
 import { cn } from "@/lib/utils";
 
@@ -76,6 +77,7 @@ export function PantallaControl() {
   const [personal, setPersonal] = useState<string[]>(leerPersonal);
   const [ingreso, setIngreso] = useState<RangoIngreso>({ desde: "", hasta: "" });
   const [supervisores, setSupervisores] = useState<string[]>([]);
+  const [areas, setAreas] = useState<string[]>([]);
   const [soloProblemas, setSoloProblemas] = useState(false);
   function cambiarPersonal(ruts: string[]) {
     setPersonal(ruts);
@@ -158,41 +160,31 @@ export function PantallaControl() {
         .map((t) => ({ valor: t.rut, etiqueta: t.nombre, detalle: `${formatearRut(t.rut)} · ${t.supervisor}` })),
     [filas],
   );
-  const opcionesSupervisor = useMemo(
-    () =>
-      [...new Set(filas.map((f) => f.trabajador.supervisor).filter(Boolean))]
-        .sort((a, b) => a.localeCompare(b, "es"))
-        .map((s) => ({ valor: s, etiqueta: s })),
-    [filas],
-  );
+  const opciones = useMemo(() => opcionesFiltros(filas.map((f) => f.trabajador)), [filas]);
+  const aOpciones = (xs: string[]) => xs.map((x) => ({ valor: x, etiqueta: x }));
   // Solo cuentan los elegidos que tienen datos este mes (la lista se recuerda entre meses).
   const personalDelMes = useMemo(() => {
     const presentes = new Set(filas.map((f) => f.trabajador.rut));
     return personal.filter((r) => presentes.has(r));
   }, [filas, personal]);
 
-  const visibles = useMemo(() => {
-    const q = busqueda.trim().toUpperCase();
-    const elegidos = new Set(personal);
-    const sups = new Set(supervisores);
-    return filas.filter((fila) => {
-      const t = fila.trabajador;
-      return (
-        (elegidos.size === 0 || elegidos.has(t.rut)) &&
-        (sups.size === 0 || sups.has(t.supervisor)) &&
-        pasaIngreso(t.fechaIngreso, ingreso.desde, ingreso.hasta) &&
-        (!q || t.nombre.includes(q) || t.rut.includes(q)) &&
-        (!soloProblemas || tieneProblemas(fila))
-      );
-    });
-  }, [filas, busqueda, personal, ingreso, supervisores, soloProblemas]);
+  const filtros: FiltrosControl = useMemo(
+    () => ({
+      busqueda,
+      ruts: personal,
+      supervisores,
+      areas,
+      ingresoDesde: ingreso.desde,
+      ingresoHasta: ingreso.hasta,
+      soloProblemas,
+    }),
+    [busqueda, personal, supervisores, areas, ingreso, soloProblemas],
+  );
+  const visibles = useMemo(() => filtrarControl(filas, filtros), [filas, filtros]);
+  const filtrosTexto = describirFiltrosControl(filtros, visibles.length);
+  // Con el filtro de ingreso activo, se marca en la grilla el día exacto de ingreso de cada uno.
+  const marcarIngreso = !!(ingreso.desde || ingreso.hasta);
 
-  const filtrosTexto = [
-    ...(soloProblemas ? ["Solo trabajadores con faltas de marcación o ausencias"] : []),
-    ...(supervisores.length ? [`Supervisor: ${supervisores.join(", ")}`] : []),
-    ...(personal.length ? [`Personal seleccionado: ${visibles.length} trabajadores`] : []),
-    ...(describirIngreso(ingreso.desde, ingreso.hasta) ? [describirIngreso(ingreso.desde, ingreso.hasta)!] : []),
-  ];
 
   const feriados = datos?.valor.feriados ?? new Map<string, string>();
   const [anio, numMes] = mes.split("-").map(Number);
@@ -242,11 +234,20 @@ export function PantallaControl() {
             etiqueta="Supervisor"
             ocultarEtiqueta
             className="w-full sm:w-56"
-            opciones={opcionesSupervisor}
+            opciones={aOpciones(opciones.supervisores)}
             seleccion={supervisores}
             onChange={setSupervisores}
           />
         )}
+        <SelectorMultiple
+          etiqueta="Área"
+          ocultarEtiqueta
+          buscable={false}
+          className="w-full sm:w-44"
+          opciones={aOpciones(opciones.areas)}
+          seleccion={areas}
+          onChange={setAreas}
+        />
         <FiltroIngreso valor={ingreso} onChange={setIngreso} />
         <label
           className="flex h-9 cursor-pointer items-center gap-2 rounded-lg border px-2.5 text-sm"
@@ -293,7 +294,15 @@ export function PantallaControl() {
         </div>
       </div>
 
-      <Leyenda />
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+        <Leyenda />
+        {marcarIngreso && (
+          <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
+            <span className="inline-block size-3.5 rounded ring-2 ring-violet-600 ring-offset-1" aria-hidden />
+            Día de ingreso
+          </span>
+        )}
+      </div>
 
       {error && (
         <Alert variant="destructive">
@@ -368,8 +377,14 @@ export function PantallaControl() {
             <tbody>
               {visibles.map(({ trabajador: t, dias, totales, minutosTotales }) => (
                 <tr key={t.rut} className="group">
-                  <td className="sticky left-0 z-10 h-9 w-40 min-w-40 max-w-40 truncate border-r border-b bg-background px-2 font-medium group-hover:bg-muted md:w-52 md:min-w-52 md:max-w-52" title={t.nombre}>
-                    {t.nombre}
+                  <td className="sticky left-0 z-10 h-9 w-40 min-w-40 max-w-40 truncate border-r border-b bg-background px-2 font-medium group-hover:bg-muted md:w-52 md:min-w-52 md:max-w-52">
+                    <Link
+                      href={`/trabajadores/${encodeURIComponent(t.rut)}`}
+                      title={`${t.nombre} · Ver ficha`}
+                      className="block truncate rounded hover:text-primary hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                    >
+                      {t.nombre}
+                    </Link>
                   </td>
                   <td className={cn("sticky z-10 max-w-28 truncate border-r border-b bg-background px-2 text-muted-foreground group-hover:bg-muted md:left-52", colExtra)} title={t.area}>
                     {t.area}
@@ -377,22 +392,27 @@ export function PantallaControl() {
                   <td className={cn("sticky z-10 max-w-44 truncate border-r border-b bg-background px-2 text-muted-foreground group-hover:bg-muted md:left-80", colExtra)} title={t.supervisor}>
                     {t.supervisor}
                   </td>
-                  {dias.map((d) => (
-                    <td key={d.fecha} className={cn("border-b p-0.5", d.fecha === hoy && "bg-primary/5")}>
-                      <button
-                        type="button"
-                        onClick={() => setSeleccion({ trabajador: t, dia: d })}
-                        title={d.estado ? `${d.estado}${d.justificacion ? ` (${d.justificacion.tipo})` : ""}` : "Sin estado"}
-                        aria-label={`${t.nombre}, ${d.fecha}: ${d.estado ?? "sin estado"}`}
-                        className={cn(
-                          "flex h-7 w-8 items-center justify-center rounded text-[10px] font-semibold transition-transform hover:scale-110 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
-                          d.estado ? VISUAL_ESTADO[d.estado].celda : "text-muted-foreground/50",
-                        )}
-                      >
-                        {d.estado ? VISUAL_ESTADO[d.estado].codigo : "·"}
-                      </button>
-                    </td>
-                  ))}
+                  {dias.map((d) => {
+                    const esIngreso = marcarIngreso && d.fecha === t.fechaIngreso;
+                    const estado = d.estado ? `${d.estado}${d.justificacion ? ` (${d.justificacion.tipo})` : ""}` : "Sin estado";
+                    return (
+                      <td key={d.fecha} className={cn("border-b p-0.5", d.fecha === hoy && "bg-primary/5")}>
+                        <button
+                          type="button"
+                          onClick={() => setSeleccion({ trabajador: t, dia: d })}
+                          title={esIngreso ? `Ingreso: ${formatearFecha(d.fecha)} · ${estado}` : estado}
+                          aria-label={`${t.nombre}, ${d.fecha}: ${d.estado ?? "sin estado"}${esIngreso ? ", día de ingreso" : ""}`}
+                          className={cn(
+                            "flex h-7 w-8 items-center justify-center rounded text-[10px] font-semibold transition-transform hover:scale-110 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
+                            d.estado ? VISUAL_ESTADO[d.estado].celda : "text-muted-foreground/50",
+                            esIngreso && "ring-2 ring-violet-600 ring-offset-1",
+                          )}
+                        >
+                          {d.estado ? VISUAL_ESTADO[d.estado].codigo : esIngreso ? "I" : "·"}
+                        </button>
+                      </td>
+                    );
+                  })}
                   {ESTADOS_TOTALES.map((e) => (
                     <td key={e} className="border-b border-l text-center tabular-nums">
                       {totales[e] || <span className="text-muted-foreground/50">0</span>}

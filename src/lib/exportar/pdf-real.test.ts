@@ -1,25 +1,24 @@
 /**
- * Genera los PDF de Control y Consulta con el archivo real (si está en Descargas) para revisarlos.
+ * Genera los PDF de Control con el archivo real (si está en Descargas) para revisarlos.
  * Los deja en la carpeta indicada por SALIDA_PDF (no se versionan: tienen datos personales).
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { armarConsulta } from "@/lib/consulta/filtros";
 import { calcularPeriodo } from "@/lib/estados/estados";
 import { interpretarFilas } from "@/lib/importacion/interpretar";
 import { leerLibro } from "@/lib/importacion/leer";
 import { cambiosTrabajadores } from "@/lib/importacion/plan";
 import { rangoFechas } from "@/lib/modelo/fechas";
 import { generarPdf } from "./pdf";
-import { tablaConsulta, tablaControl } from "./tablas";
+import { tablaControl } from "./tablas";
 
 const XLS = join(homedir(), "Downloads", "Asistencia_20-11-2026.xls");
 const SALIDA = process.env.SALIDA_PDF;
 
 describe.skipIf(!existsSync(XLS))("PDF con datos reales", () => {
-  it("genera PDF válidos de Control (matriz) y Consulta (lista)", async () => {
+  it("genera PDF válidos de Control (matriz)", async () => {
     const { filas } = interpretarFilas(leerLibro(readFileSync(XLS), XLS));
     const trabajadores = cambiosTrabajadores(filas, new Map()).map((c) => ({
       rut: c.rut, nombre: c.datos.nombre, area: c.datos.area, supervisor: c.datos.supervisor,
@@ -33,12 +32,7 @@ describe.skipIf(!existsSync(XLS))("PDF con datos reales", () => {
       tablaControl({ filas: periodo, fechas: rangoFechas("2026-11-01", "2026-11-30"), mesTexto: "noviembre 2026", busqueda: "", generado: "prueba" }),
       "matriz",
     );
-    const filtros = { supervisores: ["CONSTANZA ANDREA MEZA ARAYA"], areas: [], estados: [], ruts: [], desde: "2026-11-01", hasta: "2026-11-20" };
-    const consulta = await generarPdf(
-      tablaConsulta({ grupos: armarConsulta(periodo, filtros), filtros, nombres: new Map(), generado: "prueba" }),
-      "lista",
-    );
-    for (const pdf of [control, consulta]) {
+    for (const pdf of [control]) {
       expect(new TextDecoder().decode(pdf.slice(0, 5))).toBe("%PDF-");
       expect(pdf.byteLength).toBeGreaterThan(5000);
     }
@@ -51,7 +45,6 @@ describe.skipIf(!existsSync(XLS))("PDF con datos reales", () => {
       writeFileSync(join(SALIDA, "control.pdf"), Buffer.from(control));
       writeFileSync(join(SALIDA, "control-sin-area-supervisor.pdf"), Buffer.from(mesSinCols));
       writeFileSync(join(SALIDA, "control-semana.pdf"), Buffer.from(semana));
-      writeFileSync(join(SALIDA, "consulta.pdf"), Buffer.from(consulta));
     }
   });
 });

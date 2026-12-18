@@ -3,7 +3,6 @@ import {
   Clock,
   FileCheck2,
   LayoutDashboard,
-  ListFilter,
   ScrollText,
   Settings,
   Upload,
@@ -22,7 +21,6 @@ export interface ItemMenu {
 export const MENU: ItemMenu[] = [
   { seccion: "panel", href: "/panel", titulo: "Panel", icono: LayoutDashboard },
   { seccion: "control", href: "/control", titulo: "Control", icono: CalendarDays },
-  { seccion: "consulta", href: "/consulta", titulo: "Consulta", icono: ListFilter },
   { seccion: "justificaciones", href: "/justificaciones", titulo: "Justificaciones", icono: FileCheck2 },
   { seccion: "trabajadores", href: "/trabajadores", titulo: "Trabajadores", icono: Users },
   { seccion: "horasExtras", href: "/horas-extras", titulo: "Horas extras", icono: Clock },
