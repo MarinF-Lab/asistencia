@@ -1,5 +1,5 @@
 /** Exportación a PDF con jsPDF + jspdf-autotable (se carga solo al exportar). */
-import { ESTADOS_TOTALES } from "@/lib/estados/estados";
+import { COLUMNAS_TOTALES } from "@/lib/estados/estados";
 import type { Estado } from "@/lib/modelo/tipos";
 import { textoCelda, type ModoPdf, type TablaExportable } from "./tablas";
 
@@ -14,13 +14,7 @@ const COLOR: Record<Estado, { fondo: [number, number, number]; texto: [number, n
   Justificado: { fondo: [139, 92, 246], texto: [255, 255, 255], codigo: "J" },
 };
 
-const CODIGO_TOTAL: Record<string, string> = {
-  Presente: "P",
-  "Falta entrada": "FE",
-  "Falta salida": "FS",
-  Ausente: "A",
-  Justificado: "J",
-};
+const CODIGO_TOTAL: Record<string, string> = Object.fromEntries(COLUMNAS_TOTALES.map((c) => [c.titulo, c.codigo]));
 
 /** Ancho (mm) de las columnas fijas de la matriz con letra de 9 pt; se escala con la letra. */
 const ANCHO_FIJA: Record<string, number> = { RUT: 24, Nombre: 64, Área: 30, Supervisor: 56 };
@@ -41,13 +35,13 @@ interface Disposicion {
  * probando primero A4 horizontal y luego oficio (legal) horizontal.
  */
 export function disponerMatriz(encabezado: string[], columnasFijas: number): Disposicion {
-  const nDias = encabezado.length - columnasFijas - ESTADOS_TOTALES.length - 1;
+  const nDias = encabezado.length - columnasFijas - COLUMNAS_TOTALES.length - 1;
   for (let letra = 10; letra >= 6; letra -= 0.5) {
     const k = letra / 9;
     const anchos = [
       ...encabezado.slice(0, columnasFijas).map((h) => (ANCHO_FIJA[h] ?? 30) * k),
       ...Array(nDias).fill(Math.max(6, letra * 0.72)),
-      ...ESTADOS_TOTALES.map(() => Math.max(6.5, 8 * k)),
+      ...COLUMNAS_TOTALES.map(() => Math.max(6.5, 8 * k)),
       14 * k,
     ];
     const total = anchos.reduce((a, b) => a + b, 0);

@@ -62,6 +62,23 @@ export interface DiaTrabajador {
 export const ESTADOS_TOTALES = ["Presente", "Falta entrada", "Falta salida", "Ausente", "Justificado"] as const;
 export type EstadoTotal = (typeof ESTADOS_TOTALES)[number];
 
+/**
+ * Columnas de totales de Control (pantalla y Excel/PDF): presentes, medias (días con solo una
+ * de las dos marcas: falta entrada o falta salida) y ausentes. Los justificados no se muestran.
+ */
+export const COLUMNAS_TOTALES = [
+  { titulo: "Presentes", codigo: "P", ayuda: "Días presentes", estados: ["Presente"] },
+  { titulo: "Medias", codigo: "M", ayuda: "Días con falta de entrada o de salida", estados: ["Falta entrada", "Falta salida"] },
+  { titulo: "Ausentes", codigo: "A", ayuda: "Días ausentes", estados: ["Ausente"] },
+] as const satisfies readonly { titulo: string; codigo: string; ayuda: string; estados: readonly EstadoTotal[] }[];
+
+export function totalColumna(
+  totales: Record<EstadoTotal, number>,
+  columna: (typeof COLUMNAS_TOTALES)[number],
+): number {
+  return columna.estados.reduce((s, e) => s + totales[e], 0);
+}
+
 export interface FilaTrabajador {
   trabajador: TrabajadorEstado;
   dias: DiaTrabajador[];
