@@ -3,6 +3,10 @@ import type { NextConfig } from "next";
 const nextConfig: NextConfig = {
   // Oculta el botón "N" de herramientas de Next.js en desarrollo (los errores se siguen mostrando).
   devIndicators: false,
+  // La pantalla Consulta se unió a Control: los enlaces guardados llegan a Control.
+  async redirects() {
+    return [{ source: "/consulta", destination: "/control", permanent: false }];
+  },
   cacheComponents: true,
   partialPrefetching: true,
   experimental: {

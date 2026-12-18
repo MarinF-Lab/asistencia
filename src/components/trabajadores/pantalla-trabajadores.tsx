@@ -9,7 +9,7 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Input } from "@/components/ui/input";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useSesion } from "@/lib/auth/sesion";
-import { pasaIngreso } from "@/lib/consulta/filtros";
+import { pasaIngreso } from "@/lib/control/filtros";
 import { usePeriodo } from "@/lib/datos/use-periodo";
 import { EXPLICACION_PORCENTAJE, porcentajeAsistencia } from "@/lib/estados/porcentaje";
 import { formatearFecha, hoyISO } from "@/lib/modelo/fechas";

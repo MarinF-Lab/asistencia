@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { FileCheck2 } from "lucide-react";
+import { FileCheck2, IdCard } from "lucide-react";
 import { InsigniaEstado } from "@/components/estados/estado-visual";
 import { buttonVariants } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
@@ -104,6 +104,12 @@ export function DetalleDia({
                   <FileCheck2 aria-hidden /> Justificar
                 </Link>
               )}
+              <Link
+                href={`/trabajadores/${encodeURIComponent(t.rut)}`}
+                className={buttonVariants({ variant: "outline", className: "w-full" })}
+              >
+                <IdCard aria-hidden /> Ver ficha del trabajador
+              </Link>
             </div>
           </>
         )}

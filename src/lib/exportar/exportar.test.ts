@@ -1,11 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { read, utils } from "xlsx";
-import { armarConsulta } from "@/lib/consulta/filtros";
 import { calcularPeriodo, type TrabajadorEstado } from "@/lib/estados/estados";
 import { rangoFechas } from "@/lib/modelo/fechas";
 import { libroExcel } from "./excel";
 import { disponerMatriz } from "./pdf";
-import { semanasDelMes, tablaConsulta, tablaControl, textoCelda } from "./tablas";
+import { semanasDelMes, tablaControl, textoCelda } from "./tablas";
 
 const t: TrabajadorEstado = {
   rut: "17717808-K", nombre: "ALEXIS VALLEJOS", area: "FUNDO", supervisor: "SUP A",
@@ -20,7 +19,6 @@ const filas = calcularPeriodo({
   justificaciones: [{ rut: t.rut, desde: "2026-11-04", hasta: "2026-11-04", tipo: "Vacaciones", observacion: "" }],
   feriados: new Map(),
 });
-const filtros = { supervisores: [], areas: [], estados: [], ruts: [], desde: "2026-11-02", hasta: "2026-11-04" };
 
 describe("tablaControl", () => {
   it("una fila por trabajador con estados por día, totales y horas", () => {
@@ -88,25 +86,6 @@ describe("disponerMatriz (tamaño del PDF)", () => {
     const mesTodo = disponerMatriz(enc(["RUT", "Nombre", "Área", "Supervisor"], 30), 4).letra;
     const mesSinCols = disponerMatriz(enc(["Nombre"], 30), 1).letra;
     expect(mesSinCols).toBeGreaterThanOrEqual(mesTodo);
-  });
-});
-
-describe("tablaConsulta", () => {
-  it("incluye filas por día, subtotal por trabajador y describe los filtros", () => {
-    const tb = tablaConsulta({
-      grupos: armarConsulta(filas, { ...filtros, estados: ["Presente", "Justificado"] }),
-      filtros: { ...filtros, estados: ["Presente", "Justificado"], ruts: [t.rut] },
-      nombres: new Map([[t.rut, t.nombre]]),
-      generado: "x",
-    });
-    expect(tb.filas.map((f) => textoCelda(f[0]) + "|" + textoCelda(f[4]))).toEqual([
-      "ALEXIS VALLEJOS|Presente",
-      "ALEXIS VALLEJOS|Justificado",
-      "Subtotal ALEXIS VALLEJOS|",
-    ]);
-    expect(tb.subtotales).toEqual([2]);
-    expect(tb.subtitulo).toContain("Estado: Presente, Justificado");
-    expect(tb.subtitulo).toContain("Trabajador: ALEXIS VALLEJOS");
   });
 });
 
